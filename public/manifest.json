@@ -1,0 +1,16 @@
+{
+  "name": "নিজের ট্যালি | NijerTally",
+  "short_name": "নিজের ট্যালি",
+  "description": "হিসাব রাখুন, ব্যবসা বাড়ান — Smart Bengali Digital Ledger & Business Management",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#FFFFFF",
+  "theme_color": "#0B2545",
+  "icons": [
+    {
+      "src": "/src/assets/images/product_soybean_oil_1795933582351.jpg",
+      "sizes": "192x192",
+      "type": "image/jpeg"
+    }
+  ]
+}

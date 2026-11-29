@@ -1,0 +1,8 @@
+{
+  "name": "NijerTally - নিজের ট্যালি",
+  "description": "Smart Bengali digital ledger, multi-business accounting, cash box, inventory, and due management platform for Bangladeshi businesses.",
+  "requestFramePermissions": [],
+  "majorCapabilities": [
+    "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
+  ]
+}

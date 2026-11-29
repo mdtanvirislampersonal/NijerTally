@@ -1,0 +1,292 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {
+  adjustProductStockInWorkspace,
+  applyCustomerPaymentToWorkspace,
+  applyExpenseToWorkspace,
+  applyPurchaseToWorkspace,
+  applySaleToWorkspace,
+  applySupplierPaymentToWorkspace,
+  calculateCashBalance,
+  calculateCustomerReceivable,
+  calculateGrossProfit,
+  calculateNetProfit,
+  calculateSupplierPayable,
+  computeBusinessKPIs,
+  computeReportSeries,
+  formatBDT,
+  restoreWorkspaceWithoutDuplicates,
+  reverseCashTransactionInWorkspace,
+  toPaisa,
+} from './ledgerEngine';
+import { BusinessWorkspaceData } from '../types/ledger';
+
+function createBaseWorkspace(): BusinessWorkspaceData {
+  const now = '2026-11-28T10:00:00.000Z';
+  return {
+    business: {
+      businessId: 'biz_test',
+      businessName: 'আমার দোকান',
+      businessType: 'মুদি দোকান',
+      ownerId: 'user_1',
+      ownerName: 'Tanvir',
+      ownerPhone: '+8801610032562',
+      address: 'Dhaka',
+      district: 'Dhaka',
+      upazila: 'Mirpur',
+      currencyCode: 'BDT',
+      currencySymbol: '৳',
+      isActive: true,
+      subscriptionPlan: 'gold_trial',
+      subscriptionStatus: 'trialing',
+      trialDaysRemaining: 29,
+      openingCashPaisa: toPaisa(10000),
+      currentCashPaisa: toPaisa(10000),
+      createdAt: now,
+      updatedAt: now,
+    },
+    members: [],
+    customers: [
+      {
+        customerId: 'cust_1',
+        name: 'রহিম উদ্দিন',
+        phoneNumber: '+8801712345678',
+        customerType: 'regular',
+        openingBalancePaisa: toPaisa(2000),
+        currentBalancePaisa: toPaisa(2000),
+        totalCreditPaisa: 0,
+        totalPaidPaisa: 0,
+        isActive: true,
+        createdBy: 'user_1',
+        createdAt: now,
+        updatedAt: now,
+      },
+    ],
+    suppliers: [
+      {
+        supplierId: 'sup_1',
+        name: 'করিম ট্রেডার্স',
+        phoneNumber: '+8801812345678',
+        openingBalancePaisa: toPaisa(1000),
+        currentBalancePaisa: toPaisa(1000),
+        totalPurchasePaisa: 0,
+        totalPaidPaisa: 0,
+        isActive: true,
+        createdBy: 'user_1',
+        createdAt: now,
+        updatedAt: now,
+      },
+    ],
+    products: [
+      {
+        productId: 'prod_1',
+        productName: 'সয়াবিন তেল',
+        unit: 'Liter',
+        purchasePricePaisa: toPaisa(150),
+        sellingPricePaisa: toPaisa(200),
+        currentStock: 50,
+        minimumStock: 10,
+        stockValuePaisa: toPaisa(7500),
+        isActive: true,
+        createdBy: 'user_1',
+        createdAt: now,
+        updatedAt: now,
+      },
+    ],
+    stockMovements: [],
+    sales: [],
+    purchases: [],
+    ledgerEntries: [],
+    cashTransactions: [],
+    expenses: [],
+    notes: [],
+    reminders: [],
+    auditLogs: [],
+    backups: [],
+    settings: {
+      decimalEnabled: false,
+      notificationSoundEnabled: true,
+      voiceNotificationEnabled: false,
+      currencyCode: 'BDT',
+      currencySymbol: '৳',
+      dateFormat: 'dd MMM yyyy',
+      timezone: 'Asia/Dhaka',
+      lowStockAlertEnabled: true,
+      autoBackupEnabled: true,
+      updatedAt: now,
+    },
+    processedIdempotencyKeys: [],
+  };
+}
+
+test('integer Paisa conversion and South Asian BDT formatting', () => {
+  assert.equal(toPaisa(100.5), 10050);
+  assert.equal(formatBDT(12450000), '৳ 1,24,500');
+  assert.equal(formatBDT(10050, true), '৳ 100.50');
+});
+
+test('financial formulas match accounting rules', () => {
+  assert.equal(calculateCustomerReceivable(200000, 150000, 50000, 0), 300000);
+  assert.equal(calculateSupplierPayable(100000, 200000, 80000, 20000), 200000);
+  assert.equal(calculateGrossProfit(7500000, 4800000), 2700000);
+  assert.equal(calculateNetProfit(2700000, 200000), 2500000);
+  assert.equal(
+    calculateCashBalance(1000000, [
+      { amountPaisa: 250000, direction: 'in', isReversed: false },
+      { amountPaisa: 50000, direction: 'out', isReversed: false },
+      { amountPaisa: 999900, direction: 'in', isReversed: true },
+    ]),
+    1200000
+  );
+});
+
+test('credit sale with partial payment updates receivable, stock, cash, and prevents duplicate submission', () => {
+  let ws = createBaseWorkspace();
+  const now = '2026-11-28T11:00:00.000Z';
+
+  ws = applySaleToWorkspace(ws, {
+    saleId: 'sale_1',
+    invoiceNumber: 'INV-1001',
+    customerId: 'cust_1',
+    items: [{ productId: 'prod_1', quantity: 5 }], // 5 * 200 = 1000 BDT, COGS = 5 * 150 = 750 BDT
+    paidAmountPaisa: toPaisa(400),
+    paymentMethod: 'cash',
+    saleDate: now,
+    actorUid: 'user_1',
+    actorName: 'Tanvir',
+    idempotencyKey: 'idem_sale_1',
+  });
+
+  // Customer receivable: 2000 + 600 due = 2600
+  assert.equal(ws.customers[0].currentBalancePaisa, toPaisa(2600));
+  // Stock reduced from 50 to 45
+  assert.equal(ws.products[0].currentStock, 45);
+  // Cash increased only by paid 400 (10000 + 400 = 10400)
+  assert.equal(ws.business.currentCashPaisa, toPaisa(10400));
+
+  // Duplicate idempotency key must throw
+  assert.throws(() =>
+    applySaleToWorkspace(ws, {
+      saleId: 'sale_1_dup',
+      invoiceNumber: 'INV-1001',
+      customerId: 'cust_1',
+      items: [{ productId: 'prod_1', quantity: 1 }],
+      paidAmountPaisa: toPaisa(200),
+      paymentMethod: 'cash',
+      saleDate: now,
+      actorUid: 'user_1',
+      actorName: 'Tanvir',
+      idempotencyKey: 'idem_sale_1',
+    })
+  );
+
+  // Receive customer payment 600 BDT
+  ws = applyCustomerPaymentToWorkspace(ws, {
+    paymentId: 'pay_1',
+    customerId: 'cust_1',
+    amountPaisa: toPaisa(600),
+    paymentMethod: 'cash',
+    date: now,
+    actorUid: 'user_1',
+    actorName: 'Tanvir',
+    idempotencyKey: 'idem_pay_1',
+  });
+
+  assert.equal(ws.customers[0].currentBalancePaisa, toPaisa(2000));
+  assert.equal(ws.business.currentCashPaisa, toPaisa(11000));
+});
+
+test('purchase, supplier payment, expense, profit calculation, stock adjustment, and reversal', () => {
+  let ws = createBaseWorkspace();
+  const now = '2026-11-28T12:00:00.000Z';
+
+  // Sale: 10 units @ 200 = 2000 BDT, COGS = 1500 BDT -> Gross Profit = 500 BDT
+  ws = applySaleToWorkspace(ws, {
+    saleId: 'sale_2',
+    invoiceNumber: 'INV-1002',
+    items: [{ productId: 'prod_1', quantity: 10 }],
+    paidAmountPaisa: toPaisa(2000),
+    paymentMethod: 'cash',
+    saleDate: now,
+    actorUid: 'user_1',
+    actorName: 'Tanvir',
+    idempotencyKey: 'idem_s2',
+  });
+
+  // Expense: 150 BDT -> Net Profit = 350 BDT
+  ws = applyExpenseToWorkspace(ws, {
+    expenseId: 'exp_1',
+    categoryId: 'transport',
+    categoryName: 'যাতায়াত',
+    title: 'ভ্যান ভাড়া',
+    amountPaisa: toPaisa(150),
+    paymentMethod: 'cash',
+    expenseDate: now,
+    actorUid: 'user_1',
+    actorName: 'Tanvir',
+    idempotencyKey: 'idem_e1',
+  });
+
+  const kpis = computeBusinessKPIs(ws, now);
+  assert.equal(kpis.todaySalesPaisa, toPaisa(2000));
+  assert.equal(kpis.todayProfitPaisa, toPaisa(350));
+  assert.equal(kpis.currentCashPaisa, toPaisa(11850));
+
+  // Credit purchase from supplier: 10 units @ 150 = 1500 BDT, 500 paid, 1000 due
+  ws = applyPurchaseToWorkspace(ws, {
+    purchaseId: 'pur_1',
+    invoiceNumber: 'PUR-1001',
+    supplierId: 'sup_1',
+    items: [{ productId: 'prod_1', quantity: 10, unitCostPaisa: toPaisa(150) }],
+    paidAmountPaisa: toPaisa(500),
+    paymentMethod: 'cash',
+    purchaseDate: now,
+    actorUid: 'user_1',
+    actorName: 'Tanvir',
+    idempotencyKey: 'idem_p1',
+  });
+  assert.equal(ws.suppliers[0].currentBalancePaisa, toPaisa(2000));
+  assert.equal(ws.products[0].currentStock, 50);
+
+  // Pay supplier 500 BDT
+  ws = applySupplierPaymentToWorkspace(ws, {
+    paymentId: 'spay_1',
+    supplierId: 'sup_1',
+    amountPaisa: toPaisa(500),
+    paymentMethod: 'cash',
+    date: now,
+    actorUid: 'user_1',
+    actorName: 'Tanvir',
+    idempotencyKey: 'idem_sp1',
+  });
+  assert.equal(ws.suppliers[0].currentBalancePaisa, toPaisa(1500));
+
+  // Manual stock adjustment
+  ws = adjustProductStockInWorkspace(ws, {
+    movementId: 'adj_1',
+    productId: 'prod_1',
+    movementType: 'stock_in',
+    quantity: 5,
+    note: 'অতিরিক্ত স্টক',
+    date: now,
+    actorUid: 'user_1',
+    actorName: 'Tanvir',
+  });
+  assert.equal(ws.products[0].currentStock, 55);
+
+  // Reverse expense restores cash
+  const cashBeforeRev = ws.business.currentCashPaisa;
+  ws = reverseCashTransactionInWorkspace(ws, 'cash_exp_1', 'user_1', 'Tanvir', now);
+  assert.equal(ws.business.currentCashPaisa, cashBeforeRev + toPaisa(150));
+
+  // Restore backup without duplicating records
+  const restored = restoreWorkspaceWithoutDuplicates(ws, ws);
+  assert.equal(restored.sales.length, ws.sales.length);
+  assert.equal(restored.cashTransactions.length, ws.cashTransactions.length);
+
+  // Cumulative report series climbs monotonically
+  const cumSeries = computeReportSeries(ws, 6, true);
+  assert.equal(cumSeries.length, 1);
+  assert.equal(cumSeries[0].salesTaka, 2000);
+  assert.equal(cumSeries[0].purchasesTaka, 1500);
+});
