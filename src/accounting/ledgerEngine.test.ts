@@ -14,7 +14,12 @@ import {
   calculateSupplierPayable,
   computeBusinessKPIs,
   computeReportSeries,
+  createOpeningPartyLedgerEntry,
   formatBDT,
+  formatDescriptionWithTxId,
+  formatOptionalDescriptionWithTxId,
+  isPartyOpeningDescriptionRequired,
+  parseDescriptionAndTxId,
   resolvePartyOpeningBalanceTaka,
   restoreWorkspaceWithoutDuplicates,
   reverseCashTransactionInWorkspace,
@@ -356,12 +361,116 @@ test('quick sale respects explicit quickCostPaisa for profit calculation', () =>
   assert.equal(kpis.periodNetProfitPaisa, toPaisa(300));
 });
 
-test('resolvePartyOpeningBalanceTaka supports both pabo and dibo options for customers and suppliers', () => {
+test('resolvePartyOpeningBalanceTaka supports pabo, dibo, and no_due options for customers and suppliers', () => {
   assert.equal(resolvePartyOpeningBalanceTaka('customer', 'pabo', 1500), 1500);
   assert.equal(resolvePartyOpeningBalanceTaka('customer', 'dibo', 600), -600);
+  assert.equal(resolvePartyOpeningBalanceTaka('customer', 'no_due', 999), 0);
   assert.equal(resolvePartyOpeningBalanceTaka('supplier', 'dibo', 2200), 2200);
   assert.equal(resolvePartyOpeningBalanceTaka('supplier', 'pabo', 400), -400);
+  assert.equal(resolvePartyOpeningBalanceTaka('supplier', 'no_due', 500), 0);
   assert.equal(resolvePartyOpeningBalanceTaka('customer', 'dibo', 0), 0);
   assert.throws(() => resolvePartyOpeningBalanceTaka('customer', 'pabo', -100));
+});
+
+test('formatDescriptionWithTxId enforces required description and formats optional TrxID within bounds', () => {
+  assert.throws(() => formatDescriptionWithTxId('   '));
+  assert.equal(formatDescriptionWithTxId('  চাল ২ বস্তা  '), 'চাল ২ বস্তা');
+  const formatted = formatDescriptionWithTxId('বাকি পরিশোধ রসিদ', 'BKX9988');
+  assert.equal(formatted, 'বাকি পরিশোধ রসিদ [TrxID: BKX9988]');
+  assert.deepEqual(parseDescriptionAndTxId(formatted), {
+    description: 'বাকি পরিশোধ রসিদ',
+    transactionId: 'BKX9988',
+  });
+  const longText = 'ক'.repeat(350);
+  const capped = formatDescriptionWithTxId(longText, 'TX123', 300);
+  assert.ok(capped.length <= 300);
+  assert.equal(parseDescriptionAndTxId(capped).transactionId, 'TX123');
+});
+
+test('opening party ledger entry and sale/payment propagate description and TrxID to customer ledger statements', () => {
+  let ws = createBaseWorkspace();
+  const now = '2026-11-29T10:00:00.000Z';
+
+  const openNote = formatDescriptionWithTxId('পূর্বের খাতার বাকি', 'OPEN-101');
+  const openEntry = createOpeningPartyLedgerEntry({
+    partyType: 'customer',
+    partyId: 'cust_new',
+    partyName: 'নতুন কাস্টমার',
+    openingBalancePaisa: toPaisa(1200),
+    description: openNote,
+    date: now,
+    actorUid: 'user_1',
+  });
+  assert.ok(openEntry);
+  assert.equal(openEntry.transactionType, 'credit_sale');
+  assert.equal(openEntry.referenceType, 'opening_balance');
+  assert.equal(openEntry.referenceId, 'cust_new');
+  assert.equal(openEntry.description, 'পূর্বের খাতার বাকি [TrxID: OPEN-101]');
+
+  const zeroEntry = createOpeningPartyLedgerEntry({
+    partyType: 'customer',
+    partyId: 'cust_zero',
+    partyName: 'শূন্য কাস্টমার',
+    openingBalancePaisa: 0,
+    description: 'কোনো বাকি নেই',
+    date: now,
+    actorUid: 'user_1',
+  });
+  assert.equal(zeroEntry, null);
+
+  const saleNote = formatDescriptionWithTxId('তেল ও চিনি বাকি', 'SL-555');
+  ws = applySaleToWorkspace(ws, {
+    saleId: 'sale_desc_1',
+    invoiceNumber: 'INV-9001',
+    customerId: 'cust_1',
+    items: [],
+    quickAmountPaisa: toPaisa(800),
+    paidAmountPaisa: 0,
+    paymentMethod: 'credit',
+    note: saleNote,
+    saleDate: now,
+    actorUid: 'user_1',
+    actorName: 'Tanvir',
+    idempotencyKey: 'idem_sale_desc_1',
+  });
+  assert.equal(
+    ws.ledgerEntries[0].description,
+    'তেল ও চিনি বাকি (#INV-9001) [TrxID: SL-555]'
+  );
+  assert.deepEqual(parseDescriptionAndTxId(ws.ledgerEntries[0].description), {
+    description: 'তেল ও চিনি বাকি (#INV-9001)',
+    transactionId: 'SL-555',
+  });
+
+  const payNote = formatDescriptionWithTxId('বিকাশে বাকি জমা', '8K2P99');
+  ws = applyCustomerPaymentToWorkspace(ws, {
+    paymentId: 'pay_desc_1',
+    customerId: 'cust_1',
+    amountPaisa: toPaisa(500),
+    paymentMethod: 'bkash',
+    note: payNote,
+    date: now,
+    actorUid: 'user_1',
+    actorName: 'Tanvir',
+    idempotencyKey: 'idem_pay_desc_1',
+  });
+  assert.equal(ws.ledgerEntries[0].description, 'বিকাশে বাকি জমা [TrxID: 8K2P99]');
+  assert.equal(
+    ws.cashTransactions[0].description,
+    'বিকাশে বাকি জমা — রহিম উদ্দিন [TrxID: 8K2P99]'
+  );
+});
+
+test('conditional opening description is only required when new customer/supplier has non-zero opening transaction', () => {
+  assert.equal(isPartyOpeningDescriptionRequired('no_due', 500), false);
+  assert.equal(isPartyOpeningDescriptionRequired('pabo', 0), false);
+  assert.equal(isPartyOpeningDescriptionRequired('dibo', 0), false);
+  assert.equal(isPartyOpeningDescriptionRequired('pabo', 250), true);
+  assert.equal(isPartyOpeningDescriptionRequired('dibo', 100), true);
+
+  assert.equal(formatOptionalDescriptionWithTxId('', ''), undefined);
+  assert.equal(formatOptionalDescriptionWithTxId('   ', '   '), undefined);
+  assert.equal(formatOptionalDescriptionWithTxId('নতুন কাস্টমার', 'TX-1'), 'নতুন কাস্টমার [TrxID: TX-1]');
+  assert.equal(formatOptionalDescriptionWithTxId('', 'TX-ONLY'), '[TrxID: TX-ONLY]');
 });
 

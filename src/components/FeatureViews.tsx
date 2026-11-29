@@ -33,7 +33,12 @@ import {
   SubscriptionPlanId,
   Supplier,
 } from '../types/ledger';
-import { formatBDT, generateReportCsv } from '../accounting/ledgerEngine';
+import {
+  formatBDT,
+  formatDescriptionWithTxId,
+  generateReportCsv,
+  parseDescriptionAndTxId,
+} from '../accounting/ledgerEngine';
 import { getRoleLabelBn, resolveUserRoleInWorkspace } from '../accounting/accessControl';
 import { hashPin } from '../firebase/auth';
 
@@ -678,6 +683,7 @@ export function SalesPurchasesView({
   const [quickCost, setQuickCost] = useState('');
   const [payMethod, setPayMethod] = useState<PaymentMethod>('cash');
   const [note, setNote] = useState('');
+  const [txRefId, setTxRefId] = useState('');
   const [formErr, setFormErr] = useState('');
 
   const activeProducts = products.filter((p) => p.isActive);
@@ -702,6 +708,7 @@ export function SalesPurchasesView({
     setQuickCost('');
     setPayMethod('cash');
     setNote('');
+    setTxRefId('');
     setFormErr('');
     setShowAddModal(true);
   };
@@ -788,6 +795,13 @@ export function SalesPurchasesView({
       return;
     }
 
+    if (!note.trim()) {
+      setFormErr('লেনদেনের বিবরণ লেখা আবশ্যক');
+      return;
+    }
+
+    const formattedNote = formatDescriptionWithTxId(note, txRefId);
+
     try {
       if (subTab === 'sales') {
         onAddSale({
@@ -797,7 +811,7 @@ export function SalesPurchasesView({
           paidTaka: paid,
           ...(parsedQuickCost !== undefined ? { quickCostTaka: parsedQuickCost } : {}),
           paymentMethod: payMethod,
-          note: note.trim(),
+          note: formattedNote,
         });
       } else {
         onAddPurchase({
@@ -806,7 +820,7 @@ export function SalesPurchasesView({
           totalTaka: total,
           paidTaka: paid,
           paymentMethod: payMethod,
-          note: note.trim(),
+          note: formattedNote,
         });
       }
       setShowAddModal(false);
@@ -864,26 +878,39 @@ export function SalesPurchasesView({
 
       <div className="space-y-2.5">
         {subTab === 'sales' &&
-          sales.map((s) => (
-            <div key={s.saleId} className="bg-white rounded-2xl p-3.5 border border-slate-200 flex justify-between items-center text-xs">
-              <div>
-                <p className="font-bold text-sm text-[#0B2545]">
-                  #{s.invoiceNumber} {s.customerName ? `· ${s.customerName}` : ''}
-                </p>
-                <p className="text-slate-500">{s.saleDate.slice(0, 10)} · {s.paymentMethod}</p>
-              </div>
-              <div className="text-right">
-                <p className="font-extrabold text-sm text-[#0E8A44] tabular-nums">
-                  {formatBDT(s.totalAmountPaisa, decimalEnabled)}
-                </p>
-                {s.dueAmountPaisa > 0 && (
-                  <p className="text-rose-600 font-semibold tabular-nums">
-                    বাকি: {formatBDT(s.dueAmountPaisa, decimalEnabled)}
+          sales.map((s) => {
+            const parsed = parseDescriptionAndTxId(s.note);
+            return (
+              <div key={s.saleId} className="bg-white rounded-2xl p-3.5 border border-slate-200 flex justify-between items-center gap-2 text-xs">
+                <div className="min-w-0">
+                  <p className="font-bold text-sm text-[#0B2545] truncate">
+                    #{s.invoiceNumber} {s.customerName ? `· ${s.customerName}` : ''}
                   </p>
-                )}
+                  {parsed.description && (
+                    <p className="text-slate-600 truncate mt-0.5">{parsed.description}</p>
+                  )}
+                  <div className="flex flex-wrap items-center gap-1.5 mt-0.5">
+                    <span className="text-slate-500">{s.saleDate.slice(0, 10)} · {s.paymentMethod}</span>
+                    {parsed.transactionId && (
+                      <span className="px-1.5 py-0.5 rounded-md bg-slate-100 text-[#0B2545] font-mono text-[10px] font-bold">
+                        TrxID: {parsed.transactionId}
+                      </span>
+                    )}
+                  </div>
+                </div>
+                <div className="text-right shrink-0">
+                  <p className="font-extrabold text-sm text-[#0E8A44] tabular-nums">
+                    {formatBDT(s.totalAmountPaisa, decimalEnabled)}
+                  </p>
+                  {s.dueAmountPaisa > 0 && (
+                    <p className="text-rose-600 font-semibold tabular-nums">
+                      বাকি: {formatBDT(s.dueAmountPaisa, decimalEnabled)}
+                    </p>
+                  )}
+                </div>
               </div>
-            </div>
-          ))}
+            );
+          })}
 
         {subTab === 'sales' && sales.length === 0 && (
           <div className="bg-white rounded-2xl p-8 text-center border border-slate-200">
@@ -892,26 +919,39 @@ export function SalesPurchasesView({
         )}
 
         {subTab === 'purchases' &&
-          purchases.map((p) => (
-            <div key={p.purchaseId} className="bg-white rounded-2xl p-3.5 border border-slate-200 flex justify-between items-center text-xs">
-              <div>
-                <p className="font-bold text-sm text-[#0B2545]">
-                  #{p.invoiceNumber} {p.supplierName ? `· ${p.supplierName}` : ''}
-                </p>
-                <p className="text-slate-500">{p.purchaseDate.slice(0, 10)} · {p.paymentMethod}</p>
-              </div>
-              <div className="text-right">
-                <p className="font-extrabold text-sm text-[#0B2545] tabular-nums">
-                  {formatBDT(p.totalAmountPaisa, decimalEnabled)}
-                </p>
-                {p.dueAmountPaisa > 0 && (
-                  <p className="text-rose-600 font-semibold tabular-nums">
-                    বাকি: {formatBDT(p.dueAmountPaisa, decimalEnabled)}
+          purchases.map((p) => {
+            const parsed = parseDescriptionAndTxId(p.note);
+            return (
+              <div key={p.purchaseId} className="bg-white rounded-2xl p-3.5 border border-slate-200 flex justify-between items-center gap-2 text-xs">
+                <div className="min-w-0">
+                  <p className="font-bold text-sm text-[#0B2545] truncate">
+                    #{p.invoiceNumber} {p.supplierName ? `· ${p.supplierName}` : ''}
                   </p>
-                )}
+                  {parsed.description && (
+                    <p className="text-slate-600 truncate mt-0.5">{parsed.description}</p>
+                  )}
+                  <div className="flex flex-wrap items-center gap-1.5 mt-0.5">
+                    <span className="text-slate-500">{p.purchaseDate.slice(0, 10)} · {p.paymentMethod}</span>
+                    {parsed.transactionId && (
+                      <span className="px-1.5 py-0.5 rounded-md bg-slate-100 text-[#0B2545] font-mono text-[10px] font-bold">
+                        TrxID: {parsed.transactionId}
+                      </span>
+                    )}
+                  </div>
+                </div>
+                <div className="text-right shrink-0">
+                  <p className="font-extrabold text-sm text-[#0B2545] tabular-nums">
+                    {formatBDT(p.totalAmountPaisa, decimalEnabled)}
+                  </p>
+                  {p.dueAmountPaisa > 0 && (
+                    <p className="text-rose-600 font-semibold tabular-nums">
+                      বাকি: {formatBDT(p.dueAmountPaisa, decimalEnabled)}
+                    </p>
+                  )}
+                </div>
               </div>
-            </div>
-          ))}
+            );
+          })}
 
         {subTab === 'purchases' && purchases.length === 0 && (
           <div className="bg-white rounded-2xl p-8 text-center border border-slate-200">
@@ -1084,12 +1124,25 @@ export function SalesPurchasesView({
               )}
 
               <div>
-                <label className="block text-xs font-semibold text-slate-600 mb-1">নোট (ঐচ্ছিক)</label>
+                <label className="block text-xs font-semibold text-slate-600 mb-1">বিবরণ *</label>
                 <input
                   type="text"
                   value={note}
                   onChange={(e) => setNote(e.target.value)}
-                  placeholder="বিবরণ লিখুন"
+                  placeholder="লেনদেনের বিবরণ লিখুন"
+                  className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 text-sm"
+                />
+              </div>
+
+              <div>
+                <label className="block text-xs font-semibold text-slate-600 mb-1">
+                  ট্রানজেকশন আইডি (ঐচ্ছিক)
+                </label>
+                <input
+                  type="text"
+                  value={txRefId}
+                  onChange={(e) => setTxRefId(e.target.value)}
+                  placeholder="যেমন: বিকাশ/নগদ TrxID বা রসিদ নং"
                   className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 text-sm"
                 />
               </div>
@@ -1120,11 +1173,13 @@ export function ExpensesListView({
   decimalEnabled: boolean;
   isGuest?: boolean;
   onRequireLogin?: () => void;
-  onAddExpense: (title: string, categoryName: string, amountTaka: number) => void;
+  onAddExpense: (title: string, categoryName: string, amountTaka: number, transactionId?: string) => void;
 }) {
   const [title, setTitle] = useState('');
   const [cat, setCat] = useState('দোকান ভাড়া');
   const [amt, setAmt] = useState('');
+  const [txRefId, setTxRefId] = useState('');
+  const [err, setErr] = useState('');
 
   return (
     <div className="space-y-4">
@@ -1135,21 +1190,30 @@ export function ExpensesListView({
             onRequireLogin?.();
             return;
           }
+          setErr('');
+          if (!title.trim()) {
+            setErr('খরচের বিবরণ লেখা আবশ্যক');
+            return;
+          }
           const num = Number(amt);
-          if (!title.trim() || !Number.isFinite(num) || num <= 0) return;
-          onAddExpense(title.trim(), cat, num);
+          if (!Number.isFinite(num) || num <= 0) {
+            setErr('সঠিক টাকার পরিমাণ লিখুন');
+            return;
+          }
+          onAddExpense(title.trim(), cat, num, txRefId.trim() || undefined);
           setTitle('');
           setAmt('');
+          setTxRefId('');
         }}
         className="bg-white rounded-3xl p-4 border border-slate-200 space-y-2.5"
       >
         <h3 className="text-sm font-bold text-[#0B2545]">নতুন খরচ যোগ করুন</h3>
-        <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
           <input
             type="text"
             value={title}
             onChange={(e) => setTitle(e.target.value)}
-            placeholder="খরচের বিবরণ"
+            placeholder="খরচের বিবরণ *"
             className="px-3 py-2 rounded-xl border border-slate-200 text-sm"
           />
           <select
@@ -1169,10 +1233,18 @@ export function ExpensesListView({
             step="0.01"
             value={amt}
             onChange={(e) => setAmt(e.target.value)}
-            placeholder="টাকা (৳)"
+            placeholder="টাকা (৳) *"
+            className="px-3 py-2 rounded-xl border border-slate-200 text-sm"
+          />
+          <input
+            type="text"
+            value={txRefId}
+            onChange={(e) => setTxRefId(e.target.value)}
+            placeholder="ট্রানজেকশন আইডি (ঐচ্ছিক)"
             className="px-3 py-2 rounded-xl border border-slate-200 text-sm"
           />
         </div>
+        {err && <p className="text-xs text-rose-600 font-medium">{err}</p>}
         <button type="submit" className="px-5 py-2.5 rounded-xl bg-[#0E8A44] text-white font-bold text-xs">
           খরচ যুক্ত করুন
         </button>
@@ -1181,17 +1253,27 @@ export function ExpensesListView({
       <div className="space-y-2">
         {expenses
           .filter((e) => !e.isReversed)
-          .map((e) => (
-            <div key={e.expenseId} className="bg-white rounded-2xl p-3.5 border border-slate-200 flex justify-between items-center text-xs">
-              <div>
-                <p className="font-bold text-sm text-[#0B2545]">{e.title}</p>
-                <p className="text-slate-500">{e.categoryName} · {e.expenseDate.slice(0, 10)}</p>
+          .map((e) => {
+            const parsed = parseDescriptionAndTxId(e.description);
+            return (
+              <div key={e.expenseId} className="bg-white rounded-2xl p-3.5 border border-slate-200 flex justify-between items-center gap-2 text-xs">
+                <div className="min-w-0">
+                  <p className="font-bold text-sm text-[#0B2545] truncate">{e.title}</p>
+                  <div className="flex flex-wrap items-center gap-1.5 mt-0.5">
+                    <span className="text-slate-500">{e.categoryName} · {e.expenseDate.slice(0, 10)}</span>
+                    {parsed.transactionId && (
+                      <span className="px-1.5 py-0.5 rounded-md bg-slate-100 text-[#0B2545] font-mono text-[10px] font-bold">
+                        TrxID: {parsed.transactionId}
+                      </span>
+                    )}
+                  </div>
+                </div>
+                <span className="font-extrabold text-sm text-rose-600 tabular-nums shrink-0">
+                  {formatBDT(e.amountPaisa, decimalEnabled)}
+                </span>
               </div>
-              <span className="font-extrabold text-sm text-rose-600 tabular-nums">
-                {formatBDT(e.amountPaisa, decimalEnabled)}
-              </span>
-            </div>
-          ))}
+            );
+          })}
       </div>
     </div>
   );

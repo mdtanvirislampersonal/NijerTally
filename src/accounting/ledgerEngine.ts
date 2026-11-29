@@ -78,9 +78,10 @@ export function calculateSupplierPayable(
  */
 export function resolvePartyOpeningBalanceTaka(
   partyType: 'customer' | 'supplier',
-  direction: 'pabo' | 'dibo',
+  direction: 'pabo' | 'dibo' | 'no_due',
   amountTaka: number
 ): number {
+  if (direction === 'no_due') return 0;
   if (!Number.isFinite(amountTaka) || amountTaka < 0) {
     throw new Error('টাকার পরিমাণ ০ বা তার বেশি হতে হবে');
   }
@@ -89,6 +90,155 @@ export function resolvePartyOpeningBalanceTaka(
     return direction === 'pabo' ? amountTaka : -amountTaka;
   }
   return direction === 'dibo' ? amountTaka : -amountTaka;
+}
+
+/**
+ * Formats a mandatory description (`বিবরণ`) and optional Transaction ID (`ট্রানজেকশন আইডি`)
+ * into a single canonical string safe for Firestore text limits (<= maxLen, default 300).
+ * Preserves `[TrxID: ...]` at the end so `parseDescriptionAndTxId` extracts it reliably.
+ */
+export function formatDescriptionWithTxId(
+  note: string,
+  transactionId?: string,
+  maxLen = 300
+): string {
+  const cleanNote = note.trim();
+  if (!cleanNote) {
+    throw new Error('বিবরণ লেখা আবশ্যক');
+  }
+  const cleanTxId = (transactionId ?? '').replace(/[[\]]/g, '').trim();
+  if (!cleanTxId) {
+    return cleanNote.slice(0, maxLen);
+  }
+  const suffix = ` [TrxID: ${cleanTxId}]`;
+  if (suffix.length >= maxLen) {
+    return cleanNote.slice(0, maxLen);
+  }
+  const availableNoteLen = maxLen - suffix.length;
+  const trimmedNote = cleanNote.slice(0, availableNoteLen).trimEnd();
+  return `${trimmedNote}${suffix}`;
+}
+
+export function isPartyOpeningDescriptionRequired(
+  balanceType: 'pabo' | 'dibo' | 'no_due',
+  openingAmountTaka: number
+): boolean {
+  return balanceType !== 'no_due' && Number.isFinite(openingAmountTaka) && openingAmountTaka > 0;
+}
+
+export function formatOptionalDescriptionWithTxId(
+  note?: string,
+  transactionId?: string,
+  maxLen = 300
+): string | undefined {
+  const cleanNote = (note ?? '').trim();
+  const cleanTxId = (transactionId ?? '').replace(/[[\]]/g, '').trim();
+  if (!cleanNote && !cleanTxId) return undefined;
+  if (cleanNote) {
+    return formatDescriptionWithTxId(cleanNote, cleanTxId, maxLen);
+  }
+  return `[TrxID: ${cleanTxId}]`.slice(0, maxLen);
+}
+
+export function parseDescriptionAndTxId(raw?: string): {
+  description: string;
+  transactionId?: string;
+} {
+  const text = (raw ?? '').trim();
+  if (!text) return { description: '' };
+  const match = text.match(/^(.*?)\s*\[TrxID:\s*([^\]]+)\]\s*$/);
+  if (!match) {
+    return { description: text };
+  }
+  const description = match[1].trim();
+  const transactionId = match[2].trim();
+  return transactionId ? { description, transactionId } : { description: text };
+}
+
+function buildLedgerDescriptionWithInvoice(
+  note: string | undefined,
+  fallbackPrefix: string,
+  invoiceNumber: string,
+  maxLen = 300
+): string {
+  const parsed = parseDescriptionAndTxId(note);
+  const baseText = parsed.description
+    ? `${parsed.description} (#${invoiceNumber})`
+    : `${fallbackPrefix} #${invoiceNumber}`;
+  return parsed.transactionId
+    ? formatDescriptionWithTxId(baseText, parsed.transactionId, maxLen)
+    : baseText.slice(0, maxLen);
+}
+
+function buildCashDescriptionFromNote(
+  note: string | undefined,
+  defaultLabel: string,
+  partyName?: string,
+  maxLen = 300
+): string {
+  const parsed = parseDescriptionAndTxId(note);
+  const baseText = parsed.description
+    ? partyName
+      ? `${parsed.description} — ${partyName}`
+      : parsed.description
+    : partyName
+    ? `${defaultLabel} (${partyName})`
+    : defaultLabel;
+  return parsed.transactionId
+    ? formatDescriptionWithTxId(baseText, parsed.transactionId, maxLen)
+    : baseText.slice(0, maxLen);
+}
+
+/**
+ * Builds an initial rule-compliant LedgerEntry when a customer or supplier
+ * is added with a non-zero opening balance, ensuring description & TrxID appear
+ * immediately in the party statement ledger.
+ */
+export function createOpeningPartyLedgerEntry(params: {
+  partyType: 'customer' | 'supplier';
+  partyId: string;
+  partyName: string;
+  openingBalancePaisa: number;
+  description: string;
+  date: string;
+  actorUid: string;
+}): LedgerEntry | null {
+  const amountPaisa = Math.trunc(params.openingBalancePaisa);
+  if (amountPaisa === 0) return null;
+  const absPaisa = Math.abs(amountPaisa);
+  const isPositive = amountPaisa > 0;
+  const transactionType: LedgerEntry['transactionType'] =
+    params.partyType === 'customer'
+      ? isPositive
+        ? 'credit_sale'
+        : 'customer_payment'
+      : isPositive
+      ? 'credit_purchase'
+      : 'supplier_payment';
+
+  const debitPaisa =
+    transactionType === 'credit_sale' || transactionType === 'supplier_payment' ? absPaisa : 0;
+  const creditPaisa =
+    transactionType === 'customer_payment' || transactionType === 'credit_purchase' ? absPaisa : 0;
+
+  return {
+    entryId: `led_open_${params.partyId}`,
+    partyType: params.partyType,
+    partyId: params.partyId,
+    partyName: params.partyName,
+    transactionType,
+    referenceType: 'opening_balance',
+    referenceId: params.partyId,
+    debitPaisa,
+    creditPaisa,
+    balanceEffectPaisa: amountPaisa,
+    description: params.description.slice(0, 300),
+    transactionDate: params.date,
+    idempotencyKey: `idem_open_${params.partyId}`,
+    createdBy: params.actorUid,
+    createdAt: params.date,
+    isReversed: false,
+  };
 }
 
 export function calculateCashBalance(
@@ -450,7 +600,7 @@ export function applySaleToWorkspace(
         debitPaisa: dueAmountPaisa,
         creditPaisa: 0,
         balanceEffectPaisa: dueAmountPaisa,
-        description: `বাকি বিক্রি #${input.invoiceNumber}`,
+        description: buildLedgerDescriptionWithInvoice(input.note, 'বাকি বিক্রি', input.invoiceNumber),
         transactionDate: input.saleDate,
         idempotencyKey: input.idempotencyKey,
         createdBy: input.actorUid,
@@ -471,7 +621,7 @@ export function applySaleToWorkspace(
       paymentMethod: input.paymentMethod as CashPaymentMethod,
       referenceType: 'sale',
       referenceId: input.saleId,
-      description: customerName ? `ক্যাশ বেচা (${customerName})` : input.note?.trim() || 'ক্যাশ বেচা',
+      description: buildCashDescriptionFromNote(input.note, 'ক্যাশ বেচা', customerName),
       transactionDate: input.saleDate,
       idempotencyKey: input.idempotencyKey,
       createdBy: input.actorUid,
@@ -583,7 +733,7 @@ export function applyCustomerPaymentToWorkspace(
     debitPaisa: 0,
     creditPaisa: amount,
     balanceEffectPaisa: -amount,
-    description: input.note?.trim() || 'বাকি আদায়',
+    description: (input.note?.trim() || 'বাকি আদায়').slice(0, 300),
     transactionDate: input.date,
     idempotencyKey: input.idempotencyKey,
     createdBy: input.actorUid,
@@ -600,7 +750,7 @@ export function applyCustomerPaymentToWorkspace(
     paymentMethod: input.paymentMethod,
     referenceType: 'payment',
     referenceId: input.paymentId,
-    description: `বাকি আদায় — ${cust.name}`,
+    description: buildCashDescriptionFromNote(input.note, 'বাকি আদায়', cust.name),
     transactionDate: input.date,
     idempotencyKey: input.idempotencyKey,
     createdBy: input.actorUid,
@@ -760,7 +910,7 @@ export function applyPurchaseToWorkspace(
         debitPaisa: 0,
         creditPaisa: dueAmountPaisa,
         balanceEffectPaisa: dueAmountPaisa,
-        description: `বাকি ক্রয় #${input.invoiceNumber}`,
+        description: buildLedgerDescriptionWithInvoice(input.note, 'বাকি ক্রয়', input.invoiceNumber),
         transactionDate: input.purchaseDate,
         idempotencyKey: input.idempotencyKey,
         createdBy: input.actorUid,
@@ -781,7 +931,7 @@ export function applyPurchaseToWorkspace(
       paymentMethod: input.paymentMethod as CashPaymentMethod,
       referenceType: 'purchase',
       referenceId: input.purchaseId,
-      description: supplierName ? `ক্যাশ কেনা (${supplierName})` : input.note?.trim() || 'ক্যাশ কেনা',
+      description: buildCashDescriptionFromNote(input.note, 'ক্যাশ কেনা', supplierName),
       transactionDate: input.purchaseDate,
       idempotencyKey: input.idempotencyKey,
       createdBy: input.actorUid,
@@ -887,7 +1037,7 @@ export function applySupplierPaymentToWorkspace(
     debitPaisa: amount,
     creditPaisa: 0,
     balanceEffectPaisa: -amount,
-    description: input.note?.trim() || 'বাকি পরিশোধ',
+    description: (input.note?.trim() || 'বাকি পরিশোধ').slice(0, 300),
     transactionDate: input.date,
     idempotencyKey: input.idempotencyKey,
     createdBy: input.actorUid,
@@ -904,7 +1054,7 @@ export function applySupplierPaymentToWorkspace(
     paymentMethod: input.paymentMethod,
     referenceType: 'payment',
     referenceId: input.paymentId,
-    description: `বাকি পরিশোধ — ${sup.name}`,
+    description: buildCashDescriptionFromNote(input.note, 'বাকি পরিশোধ', sup.name),
     transactionDate: input.date,
     idempotencyKey: input.idempotencyKey,
     createdBy: input.actorUid,
@@ -963,15 +1113,21 @@ export function applyExpenseToWorkspace(
   if (input.amountPaisa <= 0) throw new Error('খরচের পরিমাণ শূন্যের বেশি হতে হবে');
   const amount = Math.trunc(input.amountPaisa);
 
+  const parsedExp = parseDescriptionAndTxId(input.description || input.title);
+  const cleanTitle = (parsedExp.description || input.title).trim().slice(0, 140);
+  const resolvedDesc = parsedExp.transactionId
+    ? formatDescriptionWithTxId(cleanTitle, parsedExp.transactionId, 300)
+    : input.description?.trim().slice(0, 400);
+
   const expense: Expense = {
     expenseId: input.expenseId,
     categoryId: input.categoryId,
     categoryName: input.categoryName,
-    title: input.title,
+    title: cleanTitle,
     amountPaisa: amount,
     paymentMethod: input.paymentMethod,
     expenseDate: input.expenseDate,
-    description: input.description,
+    ...(resolvedDesc ? { description: resolvedDesc } : {}),
     createdBy: input.actorUid,
     createdAt: input.expenseDate,
     updatedAt: input.expenseDate,
@@ -987,7 +1143,9 @@ export function applyExpenseToWorkspace(
     paymentMethod: input.paymentMethod,
     referenceType: 'expense',
     referenceId: input.expenseId,
-    description: `${input.title} (${input.categoryName})`,
+    description: parsedExp.transactionId
+      ? formatDescriptionWithTxId(`${cleanTitle} (${input.categoryName})`, parsedExp.transactionId, 300)
+      : `${cleanTitle} (${input.categoryName})`.slice(0, 300),
     transactionDate: input.expenseDate,
     idempotencyKey: input.idempotencyKey,
     createdBy: input.actorUid,

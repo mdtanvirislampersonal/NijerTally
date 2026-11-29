@@ -13,7 +13,13 @@ import {
   UserCheck,
 } from 'lucide-react';
 import { CashPaymentMethod, CashTransaction } from '../types/ledger';
-import { BusinessKPIs, formatBDT, isSameLocalDay } from '../accounting/ledgerEngine';
+import {
+  BusinessKPIs,
+  formatBDT,
+  formatDescriptionWithTxId,
+  isSameLocalDay,
+  parseDescriptionAndTxId,
+} from '../accounting/ledgerEngine';
 
 interface CashBoxViewProps {
   kpis: BusinessKPIs;
@@ -49,6 +55,7 @@ export function CashBoxView({
   const [modalKind, setModalKind] = useState<CashModalKind>(null);
   const [amount, setAmount] = useState('');
   const [note, setNote] = useState('');
+  const [txRefId, setTxRefId] = useState('');
   const [method, setMethod] = useState<CashPaymentMethod>('cash');
   const [expenseCategory, setExpenseCategory] = useState('যাতায়াত');
   const [ownerDirection, setOwnerDirection] = useState<'out' | 'in'>('out');
@@ -83,26 +90,28 @@ export function CashBoxView({
       setError('সঠিক টাকার পরিমাণ লিখুন');
       return;
     }
+    if (modalKind !== 'reconcile' && !note.trim()) {
+      setError('লেনদেনের বিবরণ লেখা আবশ্যক');
+      return;
+    }
 
     try {
+      const formattedNote =
+        modalKind !== 'reconcile' ? formatDescriptionWithTxId(note, txRefId) : '';
       if (modalKind === 'sale') {
-        onQuickCashSale(num, method, note.trim() || 'ক্যাশ বেচা');
+        onQuickCashSale(num, method, formattedNote);
       } else if (modalKind === 'purchase') {
-        onQuickCashPurchase(num, method, note.trim() || 'ক্যাশ কেনা');
+        onQuickCashPurchase(num, method, formattedNote);
       } else if (modalKind === 'expense') {
-        onQuickExpense(num, expenseCategory, note.trim() || expenseCategory, method);
+        onQuickExpense(num, expenseCategory, formattedNote, method);
       } else if (modalKind === 'owner') {
-        onOwnerCash(
-          ownerDirection,
-          num,
-          method,
-          note.trim() || (ownerDirection === 'out' ? 'মালিক উত্তোলন' : 'মালিক জমা')
-        );
+        onOwnerCash(ownerDirection, num, method, formattedNote);
       } else if (modalKind === 'reconcile') {
         onReconcileCash(num);
       }
       setAmount('');
       setNote('');
+      setTxRefId('');
       setModalKind(null);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'সংরক্ষণ করতে সমস্যা হয়েছে');
@@ -161,6 +170,8 @@ export function CashBoxView({
                 return;
               }
               setError('');
+              setNote('');
+              setTxRefId('');
               setModalKind('sale');
             }}
             className="bg-[#E5F7EC] hover:bg-[#D4F2E0] rounded-2xl p-4 flex flex-col items-center text-center gap-2 border border-emerald-200/70 transition-colors"
@@ -182,6 +193,8 @@ export function CashBoxView({
                 return;
               }
               setError('');
+              setNote('');
+              setTxRefId('');
               setModalKind('purchase');
             }}
             className="bg-[#E5EFFB] hover:bg-[#D7E7F8] rounded-2xl p-4 flex flex-col items-center text-center gap-2 border border-sky-200/70 transition-colors"
@@ -203,6 +216,8 @@ export function CashBoxView({
                 return;
               }
               setError('');
+              setNote('');
+              setTxRefId('');
               setModalKind('expense');
             }}
             className="bg-[#FDEEE1] hover:bg-[#FCE3CD] rounded-2xl p-4 flex flex-col items-center text-center gap-2 border border-amber-200/70 transition-colors"
@@ -224,6 +239,8 @@ export function CashBoxView({
                 return;
               }
               setError('');
+              setNote('');
+              setTxRefId('');
               setModalKind('owner');
             }}
             className="bg-[#EDE7FB] hover:bg-[#E1D7F8] rounded-2xl p-4 flex flex-col items-center text-center gap-2 border border-purple-200/70 transition-colors"
@@ -277,6 +294,7 @@ export function CashBoxView({
           <div className="divide-y divide-slate-100">
             {displayTxs.map((tx) => {
               const isIn = tx.direction === 'in';
+              const parsed = parseDescriptionAndTxId(tx.description);
               return (
                 <button
                   key={tx.transactionId}
@@ -293,9 +311,16 @@ export function CashBoxView({
                   </div>
                   <div className="min-w-0 flex-1">
                     <p className="text-sm font-bold text-[#0B2545] truncate">
-                      {tx.description || tx.transactionType}
+                      {parsed.description || tx.transactionType}
                     </p>
-                    <p className="text-xs text-slate-500">{formatTimeLabel(tx.transactionDate)}</p>
+                    <div className="flex flex-wrap items-center gap-1.5 mt-0.5">
+                      <span className="text-xs text-slate-500">{formatTimeLabel(tx.transactionDate)}</span>
+                      {parsed.transactionId && (
+                        <span className="px-1.5 py-0.5 rounded-md bg-slate-100 text-[#0B2545] font-mono text-[10px] font-bold">
+                          TrxID: {parsed.transactionId}
+                        </span>
+                      )}
+                    </div>
                   </div>
                   <span
                     className={`text-sm font-extrabold tabular-nums shrink-0 ${
@@ -417,12 +442,24 @@ export function CashBoxView({
                     </select>
                   </div>
                   <div>
-                    <label className="block text-xs font-semibold text-slate-600 mb-1">বিবরণ</label>
+                    <label className="block text-xs font-semibold text-slate-600 mb-1">বিবরণ *</label>
                     <input
                       type="text"
                       value={note}
                       onChange={(e) => setNote(e.target.value)}
-                      placeholder="বিস্তারিত লিখুন (ঐচ্ছিক)"
+                      placeholder="লেনদেনের বিবরণ লিখুন"
+                      className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 text-sm focus:outline-none focus:border-[#0E8A44]"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-xs font-semibold text-slate-600 mb-1">
+                      ট্রানজেকশন আইডি (ঐচ্ছিক)
+                    </label>
+                    <input
+                      type="text"
+                      value={txRefId}
+                      onChange={(e) => setTxRefId(e.target.value)}
+                      placeholder="যেমন: বিকাশ/নগদ TrxID বা রসিদ নং"
                       className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 text-sm focus:outline-none focus:border-[#0E8A44]"
                     />
                   </div>
@@ -457,14 +494,26 @@ export function CashBoxView({
                 <X className="w-4 h-4" />
               </button>
             </div>
-            <div className="bg-slate-50 rounded-2xl p-4 space-y-1.5 text-sm">
-              <p className="font-bold text-[#0B2545]">{selectedTx.description || selectedTx.transactionType}</p>
-              <p className="text-slate-600 tabular-nums">
-                পরিমাণ: {formatBDT(selectedTx.amountPaisa, decimalEnabled)}
-              </p>
-              <p className="text-xs text-slate-500">মাধ্যম: {selectedTx.paymentMethod}</p>
-              <p className="text-xs text-slate-500">সময়: {formatTimeLabel(selectedTx.transactionDate)}</p>
-            </div>
+            {(() => {
+              const parsed = parseDescriptionAndTxId(selectedTx.description);
+              return (
+                <div className="bg-slate-50 rounded-2xl p-4 space-y-1.5 text-sm">
+                  <p className="font-bold text-[#0B2545]">
+                    {parsed.description || selectedTx.transactionType}
+                  </p>
+                  {parsed.transactionId && (
+                    <p className="inline-block px-2 py-0.5 rounded-md bg-slate-200/80 text-[#0B2545] font-mono text-xs font-bold">
+                      TrxID: {parsed.transactionId}
+                    </p>
+                  )}
+                  <p className="text-slate-600 tabular-nums">
+                    পরিমাণ: {formatBDT(selectedTx.amountPaisa, decimalEnabled)}
+                  </p>
+                  <p className="text-xs text-slate-500">মাধ্যম: {selectedTx.paymentMethod}</p>
+                  <p className="text-xs text-slate-500">সময়: {formatTimeLabel(selectedTx.transactionDate)}</p>
+                </div>
+              );
+            })()}
             <button
               type="button"
               onClick={() => {

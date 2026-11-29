@@ -49,6 +49,9 @@ import {
   applySaleToWorkspace,
   applySupplierPaymentToWorkspace,
   computeBusinessKPIs,
+  createOpeningPartyLedgerEntry,
+  formatDescriptionWithTxId,
+  formatOptionalDescriptionWithTxId,
   restoreWorkspaceWithoutDuplicates,
   reverseCashTransactionInWorkspace,
   toPaisa,
@@ -834,8 +837,13 @@ export default function App() {
               onAddCustomer={(data) => {
                 const now = new Date().toISOString();
                 const openingPaisa = toPaisa(data.openingBalanceTaka);
+                const customerId = `cust_${Date.now().toString(36)}`;
+                const formattedDesc =
+                  openingPaisa !== 0
+                    ? formatDescriptionWithTxId(data.note, data.transactionId, 300)
+                    : formatOptionalDescriptionWithTxId(data.note, data.transactionId, 300);
                 const newCustomer: Customer = {
-                  customerId: `cust_${Date.now().toString(36)}`,
+                  customerId,
                   name: data.name,
                   phoneNumber: data.phoneNumber,
                   address: data.address,
@@ -844,15 +852,31 @@ export default function App() {
                   currentBalancePaisa: openingPaisa,
                   totalCreditPaisa: openingPaisa > 0 ? openingPaisa : 0,
                   totalPaidPaisa: 0,
+                  ...(formattedDesc ? { notes: formattedDesc } : {}),
                   isActive: true,
                   createdBy: state.profile.uid,
                   createdAt: now,
                   updatedAt: now,
                 };
+                const openingEntry =
+                  openingPaisa !== 0 && formattedDesc
+                    ? createOpeningPartyLedgerEntry({
+                        partyType: 'customer',
+                        partyId: customerId,
+                        partyName: data.name,
+                        openingBalancePaisa: openingPaisa,
+                        description: formattedDesc,
+                        date: now,
+                        actorUid: state.profile.uid,
+                      })
+                    : null;
                 if (
                   updateActiveWorkspace((ws) => ({
                     ...ws,
                     customers: [newCustomer, ...ws.customers],
+                    ledgerEntries: openingEntry
+                      ? [openingEntry, ...ws.ledgerEntries]
+                      : ws.ledgerEntries,
                   }))
                 ) {
                   showToast(`${data.name} কাস্টমার হিসেবে যুক্ত হয়েছেন`);
@@ -861,8 +885,13 @@ export default function App() {
               onAddSupplier={(data) => {
                 const now = new Date().toISOString();
                 const openingPaisa = toPaisa(data.openingBalanceTaka);
+                const supplierId = `sup_${Date.now().toString(36)}`;
+                const formattedDesc =
+                  openingPaisa !== 0
+                    ? formatDescriptionWithTxId(data.note, data.transactionId, 300)
+                    : formatOptionalDescriptionWithTxId(data.note, data.transactionId, 300);
                 const newSupplier: Supplier = {
-                  supplierId: `sup_${Date.now().toString(36)}`,
+                  supplierId,
                   name: data.name,
                   phoneNumber: data.phoneNumber,
                   companyName: data.companyName,
@@ -870,15 +899,31 @@ export default function App() {
                   currentBalancePaisa: openingPaisa,
                   totalPurchasePaisa: openingPaisa > 0 ? openingPaisa : 0,
                   totalPaidPaisa: 0,
+                  ...(formattedDesc ? { notes: formattedDesc } : {}),
                   isActive: true,
                   createdBy: state.profile.uid,
                   createdAt: now,
                   updatedAt: now,
                 };
+                const openingEntry =
+                  openingPaisa !== 0 && formattedDesc
+                    ? createOpeningPartyLedgerEntry({
+                        partyType: 'supplier',
+                        partyId: supplierId,
+                        partyName: data.name,
+                        openingBalancePaisa: openingPaisa,
+                        description: formattedDesc,
+                        date: now,
+                        actorUid: state.profile.uid,
+                      })
+                    : null;
                 if (
                   updateActiveWorkspace((ws) => ({
                     ...ws,
                     suppliers: [newSupplier, ...ws.suppliers],
+                    ledgerEntries: openingEntry
+                      ? [openingEntry, ...ws.ledgerEntries]
+                      : ws.ledgerEntries,
                   }))
                 ) {
                   showToast(`${data.name} সাপ্লায়ার হিসেবে যুক্ত হয়েছেন`);
@@ -1580,9 +1625,10 @@ export default function App() {
               decimalEnabled={decimalEnabled}
               isGuest={isGuest}
               onRequireLogin={() => setShowLoginPrompt(true)}
-              onAddExpense={(title, categoryName, amountTaka) => {
+              onAddExpense={(title, categoryName, amountTaka, transactionId) => {
                 const now = new Date().toISOString();
                 const expenseId = `exp_${Date.now().toString(36)}`;
+                const formattedDesc = formatDescriptionWithTxId(title, transactionId, 300);
                 if (
                   updateActiveWorkspace((ws) =>
                     applyExpenseToWorkspace(ws, {
@@ -1590,6 +1636,7 @@ export default function App() {
                       categoryId: categoryName.toLowerCase(),
                       categoryName,
                       title,
+                      description: formattedDesc,
                       amountPaisa: toPaisa(amountTaka),
                       paymentMethod: 'cash',
                       expenseDate: now,

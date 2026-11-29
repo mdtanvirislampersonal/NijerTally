@@ -11,7 +11,14 @@ import {
   Archive,
 } from 'lucide-react';
 import { Customer, LedgerEntry, Supplier } from '../types/ledger';
-import { formatBDT, resolvePartyOpeningBalanceTaka, toPaisa } from '../accounting/ledgerEngine';
+import {
+  formatBDT,
+  formatDescriptionWithTxId,
+  isPartyOpeningDescriptionRequired,
+  parseDescriptionAndTxId,
+  resolvePartyOpeningBalanceTaka,
+  toPaisa,
+} from '../accounting/ledgerEngine';
 
 interface TallyPartiesViewProps {
   customers: Customer[];
@@ -20,8 +27,22 @@ interface TallyPartiesViewProps {
   decimalEnabled: boolean;
   isGuest?: boolean;
   onRequireLogin?: () => void;
-  onAddCustomer: (data: { name: string; phoneNumber: string; address: string; openingBalanceTaka: number }) => void;
-  onAddSupplier: (data: { name: string; phoneNumber: string; companyName: string; openingBalanceTaka: number }) => void;
+  onAddCustomer: (data: {
+    name: string;
+    phoneNumber: string;
+    address: string;
+    openingBalanceTaka: number;
+    note: string;
+    transactionId?: string;
+  }) => void;
+  onAddSupplier: (data: {
+    name: string;
+    phoneNumber: string;
+    companyName: string;
+    openingBalanceTaka: number;
+    note: string;
+    transactionId?: string;
+  }) => void;
   onCustomerCreditSale: (customerId: string, amountTaka: number, note: string) => void;
   onCustomerReceivePayment: (customerId: string, amountTaka: number, method: 'cash' | 'bkash' | 'nagad' | 'bank', note: string) => void;
   onSupplierCreditPurchase: (supplierId: string, amountTaka: number, note: string) => void;
@@ -54,7 +75,9 @@ export function TallyPartiesView({
   const [formPhone, setFormPhone] = useState('');
   const [formExtra, setFormExtra] = useState('');
   const [formOpening, setFormOpening] = useState('');
-  const [formBalanceType, setFormBalanceType] = useState<'pabo' | 'dibo'>('pabo');
+  const [formBalanceType, setFormBalanceType] = useState<'pabo' | 'dibo' | 'no_due'>('pabo');
+  const [formNote, setFormNote] = useState('');
+  const [formTxId, setFormTxId] = useState('');
   const [formError, setFormError] = useState('');
 
   // Party transaction modal state
@@ -62,6 +85,7 @@ export function TallyPartiesView({
   const [txAmount, setTxAmount] = useState('');
   const [txMethod, setTxMethod] = useState<'cash' | 'bkash' | 'nagad' | 'bank'>('cash');
   const [txNote, setTxNote] = useState('');
+  const [txRefId, setTxRefId] = useState('');
   const [txError, setTxError] = useState('');
 
   const filteredCustomers = useMemo(() => {
@@ -103,9 +127,14 @@ export function TallyPartiesView({
       setFormError('সঠিক ফোন নম্বর দিন');
       return;
     }
-    const opening = formOpening.trim() ? Number(formOpening) : 0;
+    const opening =
+      formBalanceType === 'no_due' ? 0 : formOpening.trim() ? Number(formOpening) : 0;
     if (!Number.isFinite(opening) || opening < 0) {
       setFormError('টাকার পরিমাণ ০ বা তার বেশি হতে হবে');
+      return;
+    }
+    if (isPartyOpeningDescriptionRequired(formBalanceType, opening) && !formNote.trim()) {
+      setFormError('বিবরণ লেখা আবশ্যক');
       return;
     }
     const signedOpening = resolvePartyOpeningBalanceTaka(activeTab, formBalanceType, opening);
@@ -115,6 +144,8 @@ export function TallyPartiesView({
         phoneNumber: formPhone.trim(),
         address: formExtra.trim(),
         openingBalanceTaka: signedOpening,
+        note: formNote.trim(),
+        ...(formTxId.trim() ? { transactionId: formTxId.trim() } : {}),
       });
     } else {
       onAddSupplier({
@@ -122,12 +153,16 @@ export function TallyPartiesView({
         phoneNumber: formPhone.trim(),
         companyName: formExtra.trim(),
         openingBalanceTaka: signedOpening,
+        note: formNote.trim(),
+        ...(formTxId.trim() ? { transactionId: formTxId.trim() } : {}),
       });
     }
     setFormName('');
     setFormPhone('');
     setFormExtra('');
     setFormOpening('');
+    setFormNote('');
+    setFormTxId('');
     setFormBalanceType(activeTab === 'customer' ? 'pabo' : 'dibo');
     setShowAddModal(false);
   };
@@ -150,32 +185,28 @@ export function TallyPartiesView({
       setTxError('অবৈধ টাকার পরিমাণ');
       return;
     }
+    if (!txNote.trim()) {
+      setTxError('লেনদেনের বিবরণ লেখা আবশ্যক');
+      return;
+    }
+    const formattedNote = formatDescriptionWithTxId(txNote, txRefId);
     try {
       if (activeTab === 'customer' && selectedCustomer) {
         if (txMode === 'credit') {
-          onCustomerCreditSale(selectedCustomer.customerId, amt, txNote.trim() || 'বাকি বিক্রি');
+          onCustomerCreditSale(selectedCustomer.customerId, amt, formattedNote);
         } else {
-          onCustomerReceivePayment(
-            selectedCustomer.customerId,
-            amt,
-            txMethod,
-            txNote.trim() || 'বাকি আদায়'
-          );
+          onCustomerReceivePayment(selectedCustomer.customerId, amt, txMethod, formattedNote);
         }
       } else if (activeTab === 'supplier' && selectedSupplier) {
         if (txMode === 'credit') {
-          onSupplierCreditPurchase(selectedSupplier.supplierId, amt, txNote.trim() || 'বাকি ক্রয়');
+          onSupplierCreditPurchase(selectedSupplier.supplierId, amt, formattedNote);
         } else {
-          onSupplierMakePayment(
-            selectedSupplier.supplierId,
-            amt,
-            txMethod,
-            txNote.trim() || 'বাকি পরিশোধ'
-          );
+          onSupplierMakePayment(selectedSupplier.supplierId, amt, txMethod, formattedNote);
         }
       }
       setTxAmount('');
       setTxNote('');
+      setTxRefId('');
     } catch (err) {
       setTxError(err instanceof Error ? err.message : 'লেনদেন সংরক্ষণ করতে সমস্যা হয়েছে');
     }
@@ -224,6 +255,8 @@ export function TallyPartiesView({
             return;
           }
           setFormError('');
+          setFormNote('');
+          setFormTxId('');
           setFormBalanceType(activeTab === 'customer' ? 'pabo' : 'dibo');
           setShowAddModal(true);
         }}
@@ -262,6 +295,8 @@ export function TallyPartiesView({
                 onClick={() => {
                   setSelectedPartyId(c.customerId);
                   setTxMode('payment');
+                  setTxNote('');
+                  setTxRefId('');
                   setTxError('');
                 }}
                 className="w-full text-left bg-white rounded-2xl p-3.5 border border-slate-200/80 hover:border-emerald-300 shadow-2xs flex items-center gap-3 transition-all"
@@ -305,6 +340,8 @@ export function TallyPartiesView({
                 onClick={() => {
                   setSelectedPartyId(s.supplierId);
                   setTxMode('payment');
+                  setTxNote('');
+                  setTxRefId('');
                   setTxError('');
                 }}
                 className="w-full text-left bg-white rounded-2xl p-3.5 border border-slate-200/80 hover:border-emerald-300 shadow-2xs flex items-center gap-3 transition-all"
@@ -401,11 +438,11 @@ export function TallyPartiesView({
                 <label className="block text-xs font-semibold text-slate-600 mb-1.5">
                   পূর্বের হিসাবের ধরন
                 </label>
-                <div className="grid grid-cols-2 gap-2">
+                <div className="grid grid-cols-3 gap-2">
                   <button
                     type="button"
                     onClick={() => setFormBalanceType('pabo')}
-                    className={`py-2.5 px-3 rounded-xl border text-xs sm:text-sm font-bold transition-colors ${
+                    className={`py-2.5 px-2 rounded-xl border text-[11px] sm:text-xs font-bold transition-colors ${
                       formBalanceType === 'pabo'
                         ? 'bg-[#FDECEC] text-[#DC2626] border-[#DC2626] shadow-2xs'
                         : 'bg-white text-[#0B2545] border-slate-200 hover:bg-rose-50/40'
@@ -416,7 +453,7 @@ export function TallyPartiesView({
                   <button
                     type="button"
                     onClick={() => setFormBalanceType('dibo')}
-                    className={`py-2.5 px-3 rounded-xl border text-xs sm:text-sm font-bold transition-colors ${
+                    className={`py-2.5 px-2 rounded-xl border text-[11px] sm:text-xs font-bold transition-colors ${
                       formBalanceType === 'dibo'
                         ? 'bg-[#FEF9C3] text-[#A16207] border-[#EAB308] shadow-2xs'
                         : 'bg-white text-[#0B2545] border-slate-200 hover:bg-yellow-50/40'
@@ -424,21 +461,79 @@ export function TallyPartiesView({
                   >
                     টাকা দিবো
                   </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setFormBalanceType('no_due');
+                      setFormOpening('');
+                    }}
+                    className={`py-2.5 px-2 rounded-xl border text-[11px] sm:text-xs font-bold transition-colors ${
+                      formBalanceType === 'no_due'
+                        ? 'bg-[#E8F8EE] text-[#0E8A44] border-[#0E8A44] shadow-2xs'
+                        : 'bg-white text-[#0B2545] border-slate-200 hover:bg-emerald-50/40'
+                    }`}
+                  >
+                    কোনো বাকি নেই
+                  </button>
                 </div>
               </div>
+              {formBalanceType === 'no_due' ? (
+                <div className="px-3.5 py-2.5 rounded-xl bg-[#F4FBF7] border border-emerald-200 text-xs font-semibold text-[#0E8A44]">
+                  পূর্বের কোনো বাকি বা পাওনা নেই — হিসাব ৳ ০ থেকে শুরু হবে।
+                </div>
+              ) : (
+                <div>
+                  <label className="block text-xs font-semibold text-slate-600 mb-1">
+                    {formBalanceType === 'pabo'
+                      ? 'টাকার পরিমাণ — পাবো (৳)'
+                      : 'টাকার পরিমাণ — দিবো (৳)'}
+                  </label>
+                  <input
+                    type="number"
+                    min="0"
+                    step="0.01"
+                    value={formOpening}
+                    onChange={(e) => setFormOpening(e.target.value)}
+                    placeholder="0"
+                    className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 text-sm focus:outline-none focus:border-[#0E8A44]"
+                  />
+                </div>
+              )}
+              {(() => {
+                const openingVal =
+                  formBalanceType === 'no_due' ? 0 : formOpening.trim() ? Number(formOpening) : 0;
+                const descRequired = isPartyOpeningDescriptionRequired(
+                  formBalanceType,
+                  Number.isFinite(openingVal) ? openingVal : 0
+                );
+                return (
+                  <div>
+                    <label className="block text-xs font-semibold text-slate-600 mb-1">
+                      {descRequired ? 'বিবরণ *' : 'বিবরণ (ঐচ্ছিক)'}
+                    </label>
+                    <input
+                      type="text"
+                      value={formNote}
+                      onChange={(e) => setFormNote(e.target.value)}
+                      placeholder={
+                        descRequired
+                          ? 'যেমন: পূর্বের বাকি / লেনদেনের বিবরণ (আবশ্যক)'
+                          : 'কোনো লেনদেন না থাকলে বিবরণ দেওয়া জরুরি নয়'
+                      }
+                      className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 text-sm focus:outline-none focus:border-[#0E8A44]"
+                    />
+                  </div>
+                );
+              })()}
               <div>
                 <label className="block text-xs font-semibold text-slate-600 mb-1">
-                  {formBalanceType === 'pabo'
-                    ? 'টাকার পরিমাণ — পাবো (৳)'
-                    : 'টাকার পরিমাণ — দিবো (৳)'}
+                  ট্রানজেকশন আইডি (ঐচ্ছিক)
                 </label>
                 <input
-                  type="number"
-                  min="0"
-                  step="0.01"
-                  value={formOpening}
-                  onChange={(e) => setFormOpening(e.target.value)}
-                  placeholder="0"
+                  type="text"
+                  value={formTxId}
+                  onChange={(e) => setFormTxId(e.target.value)}
+                  placeholder="যেমন: BKX9821 বা ভাউচার/স্লিপ নং"
                   className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 text-sm focus:outline-none focus:border-[#0E8A44]"
                 />
               </div>
@@ -570,7 +665,7 @@ export function TallyPartiesView({
                   }`}
                 >
                   <ArrowUpRight className="w-4 h-4" />
-                  {activeTab === 'customer' ? 'বাকি দিলাম' : 'বাকি কিনলাম'}
+                  {activeTab === 'customer' ? 'টাকা দিলাম' : 'বাকি কিনলাম'}
                 </button>
               </div>
 
@@ -596,13 +691,30 @@ export function TallyPartiesView({
                   </select>
                 )}
               </div>
-              <input
-                type="text"
-                value={txNote}
-                onChange={(e) => setTxNote(e.target.value)}
-                placeholder="বিবরণ (যেমন: রসিদ নং বা পণ্যের নাম)"
-                className="w-full px-3.5 py-2.5 rounded-xl bg-white border border-slate-200 text-sm focus:outline-none focus:border-[#0E8A44]"
-              />
+              <div>
+                <label className="block text-xs font-semibold text-slate-600 mb-1">
+                  বিবরণ *
+                </label>
+                <input
+                  type="text"
+                  value={txNote}
+                  onChange={(e) => setTxNote(e.target.value)}
+                  placeholder="লেনদেনের বিবরণ (যেমন: পণ্যের নাম বা রসিদ নং)"
+                  className="w-full px-3.5 py-2.5 rounded-xl bg-white border border-slate-200 text-sm focus:outline-none focus:border-[#0E8A44]"
+                />
+              </div>
+              <div>
+                <label className="block text-xs font-semibold text-slate-600 mb-1">
+                  ট্রানজেকশন আইডি (ঐচ্ছিক)
+                </label>
+                <input
+                  type="text"
+                  value={txRefId}
+                  onChange={(e) => setTxRefId(e.target.value)}
+                  placeholder="যেমন: বিকাশ/নগদ TrxID বা রসিদ নং"
+                  className="w-full px-3.5 py-2.5 rounded-xl bg-white border border-slate-200 text-sm focus:outline-none focus:border-[#0E8A44]"
+                />
+              </div>
               {txError && <p className="text-xs text-rose-600 font-medium">{txError}</p>}
               <button
                 type="submit"
@@ -615,33 +727,89 @@ export function TallyPartiesView({
             {/* Statement History */}
             <div>
               <h4 className="text-xs font-bold text-slate-500 mb-2">লেনদেনের বিবরণী (স্টেটমেন্ট)</h4>
-              {partyLedger.length === 0 ? (
-                <p className="text-xs text-slate-400 py-3 text-center">সাম্প্রতিক কোনো লেজার এন্ট্রি নেই</p>
-              ) : (
-                <div className="space-y-2">
-                  {partyLedger.slice(0, 8).map((entry) => (
-                    <div
-                      key={entry.entryId}
-                      className="flex items-center justify-between p-2.5 rounded-xl bg-slate-50 border border-slate-100 text-xs"
-                    >
-                      <div>
-                        <p className="font-semibold text-[#0B2545]">
-                          {entry.description || entry.transactionType}
-                        </p>
-                        <p className="text-slate-400">{entry.transactionDate.slice(0, 10)}</p>
+              {(() => {
+                const partyNotesRaw = selectedCustomer?.notes || selectedSupplier?.notes;
+                const hasOpeningEntry = partyLedger.some(
+                  (e) => e.referenceType === 'opening_balance'
+                );
+                const parsedInitialNote =
+                  partyNotesRaw && !hasOpeningEntry
+                    ? parseDescriptionAndTxId(partyNotesRaw)
+                    : null;
+
+                if (
+                  partyLedger.length === 0 &&
+                  !parsedInitialNote?.description &&
+                  !parsedInitialNote?.transactionId
+                ) {
+                  return (
+                    <p className="text-xs text-slate-400 py-3 text-center">
+                      সাম্প্রতিক কোনো লেজার এন্ট্রি নেই
+                    </p>
+                  );
+                }
+
+                return (
+                  <div className="space-y-2 max-h-64 overflow-y-auto pr-0.5">
+                    {partyLedger.map((entry) => {
+                      const parsed = parseDescriptionAndTxId(entry.description);
+                      return (
+                        <div
+                          key={entry.entryId}
+                          className="flex items-start justify-between gap-2 p-2.5 rounded-xl bg-slate-50 border border-slate-100 text-xs"
+                        >
+                          <div className="min-w-0 flex-1">
+                            <p className="font-semibold text-[#0B2545] break-words">
+                              {parsed.description || entry.transactionType}
+                            </p>
+                            <div className="flex flex-wrap items-center gap-1.5 mt-0.5">
+                              <span className="text-slate-400">{entry.transactionDate.slice(0, 10)}</span>
+                              {parsed.transactionId && (
+                                <span className="px-1.5 py-0.5 rounded-md bg-slate-200/80 text-[#0B2545] font-mono text-[10px] font-bold">
+                                  TrxID: {parsed.transactionId}
+                                </span>
+                              )}
+                            </div>
+                          </div>
+                          <span
+                            className={`font-bold tabular-nums shrink-0 ${
+                              entry.balanceEffectPaisa > 0 ? 'text-rose-600' : 'text-[#0E8A44]'
+                            }`}
+                          >
+                            {entry.balanceEffectPaisa > 0 ? '+' : '-'}{' '}
+                            {formatBDT(
+                              Math.abs(entry.debitPaisa || entry.creditPaisa),
+                              decimalEnabled
+                            )}
+                          </span>
+                        </div>
+                      );
+                    })}
+                    {parsedInitialNote && (parsedInitialNote.description || parsedInitialNote.transactionId) && (
+                      <div className="flex items-start justify-between gap-2 p-2.5 rounded-xl bg-slate-50 border border-slate-100 text-xs">
+                        <div className="min-w-0 flex-1">
+                          <p className="font-semibold text-[#0B2545] break-words">
+                            {parsedInitialNote.description || 'খাতা খোলা হয়েছে'}
+                          </p>
+                          <div className="flex flex-wrap items-center gap-1.5 mt-0.5">
+                            <span className="text-slate-400">
+                              {(selectedCustomer?.createdAt || selectedSupplier?.createdAt || '').slice(0, 10)}
+                            </span>
+                            {parsedInitialNote.transactionId && (
+                              <span className="px-1.5 py-0.5 rounded-md bg-slate-200/80 text-[#0B2545] font-mono text-[10px] font-bold">
+                                TrxID: {parsedInitialNote.transactionId}
+                              </span>
+                            )}
+                          </div>
+                        </div>
+                        <span className="font-bold tabular-nums shrink-0 text-slate-600">
+                          {formatBDT(0, decimalEnabled)}
+                        </span>
                       </div>
-                      <span
-                        className={`font-bold tabular-nums ${
-                          entry.balanceEffectPaisa > 0 ? 'text-rose-600' : 'text-[#0E8A44]'
-                        }`}
-                      >
-                        {entry.balanceEffectPaisa > 0 ? '+' : '-'}{' '}
-                        {formatBDT(Math.abs(entry.debitPaisa || entry.creditPaisa), decimalEnabled)}
-                      </span>
-                    </div>
-                  ))}
-                </div>
-              )}
+                    )}
+                  </div>
+                );
+              })()}
             </div>
           </div>
         </div>
