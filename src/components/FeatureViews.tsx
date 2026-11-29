@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
   Check,
   CloudUpload,
@@ -26,9 +26,12 @@ import {
   Customer,
   Expense,
   GroupReminder,
+  PaymentMethod,
+  Product,
   Purchase,
   Sale,
   SubscriptionPlanId,
+  Supplier,
 } from '../types/ledger';
 import { formatBDT, generateReportCsv } from '../accounting/ledgerEngine';
 import { getRoleLabelBn, resolveUserRoleInWorkspace } from '../accounting/accessControl';
@@ -49,9 +52,9 @@ export function LoginRequiredModal({
       role="dialog"
       aria-modal="true"
       aria-labelledby="login-required-title"
-      className="fixed inset-0 z-50 bg-black/55 backdrop-blur-xs flex items-end sm:items-center justify-center p-0 sm:p-4"
+      className="fixed inset-0 z-[60] bg-black/55 backdrop-blur-xs flex items-center justify-center p-3 sm:p-4"
     >
-      <div className="bg-white w-full sm:max-w-md rounded-t-3xl sm:rounded-3xl p-6 shadow-2xl space-y-4 text-center">
+      <div className="bg-white w-full max-w-md max-h-[88dvh] overflow-y-auto rounded-3xl p-6 shadow-2xl space-y-4 text-center">
         <div className="flex justify-end">
           <button
             type="button"
@@ -136,8 +139,8 @@ export function MultiBusinessModal({
   const workspaceList = Object.values(workspaces);
 
   return (
-    <div className="fixed inset-0 z-50 bg-black/50 backdrop-blur-xs flex items-end sm:items-center justify-center p-0 sm:p-4">
-      <div className="bg-white w-full sm:max-w-md max-h-[88vh] overflow-y-auto rounded-t-3xl sm:rounded-3xl p-5 space-y-4">
+    <div className="fixed inset-0 z-[60] bg-black/55 backdrop-blur-xs flex items-center justify-center p-3 sm:p-4">
+      <div className="bg-white w-full max-w-md max-h-[88dvh] overflow-y-auto rounded-3xl p-5 space-y-4 shadow-2xl">
         <div className="flex items-center justify-between">
           <h3 className="text-lg font-bold text-[#0B2545]">মাল্টি ব্যবসা পরিচালনা</h3>
           <button type="button" onClick={onClose} aria-label="বন্ধ করুন" className="w-8 h-8 rounded-full bg-slate-100 flex items-center justify-center">
@@ -621,20 +624,216 @@ export function BackupRestoreView({
 export function SalesPurchasesView({
   sales,
   purchases,
+  products,
+  customers,
+  suppliers,
   decimalEnabled,
+  isGuest,
+  initialSubTab = 'sales',
+  autoOpenAddNonce,
+  onAutoOpenConsumed,
+  onRequireLogin,
+  onAddSale,
+  onAddPurchase,
 }: {
   sales: Sale[];
   purchases: Purchase[];
+  products: Product[];
+  customers: Customer[];
+  suppliers: Supplier[];
   decimalEnabled: boolean;
+  isGuest?: boolean;
+  initialSubTab?: 'sales' | 'purchases';
+  autoOpenAddNonce?: number;
+  onAutoOpenConsumed?: () => void;
+  onRequireLogin?: () => void;
+  onAddSale: (input: {
+    productId?: string;
+    quantity?: number;
+    customerId?: string;
+    totalTaka: number;
+    paidTaka: number;
+    quickCostTaka?: number;
+    paymentMethod: PaymentMethod;
+    note: string;
+  }) => void;
+  onAddPurchase: (input: {
+    productId?: string;
+    quantity?: number;
+    unitCostTaka?: number;
+    supplierId?: string;
+    totalTaka: number;
+    paidTaka: number;
+    paymentMethod: PaymentMethod;
+    note: string;
+  }) => void;
 }) {
-  const [subTab, setSubTab] = useState<'sales' | 'purchases'>('sales');
+  const [subTab, setSubTab] = useState<'sales' | 'purchases'>(initialSubTab);
+  const [showAddModal, setShowAddModal] = useState(false);
+  const [selectedProductId, setSelectedProductId] = useState('');
+  const [quantity, setQuantity] = useState('1');
+  const [partyId, setPartyId] = useState('');
+  const [totalAmount, setTotalAmount] = useState('');
+  const [paidAmount, setPaidAmount] = useState('');
+  const [quickCost, setQuickCost] = useState('');
+  const [payMethod, setPayMethod] = useState<PaymentMethod>('cash');
+  const [note, setNote] = useState('');
+  const [formErr, setFormErr] = useState('');
+
+  const activeProducts = products.filter((p) => p.isActive);
+  const activeCustomers = customers.filter((c) => c.isActive);
+  const activeSuppliers = suppliers.filter((s) => s.isActive);
+
+  useEffect(() => {
+    setSubTab(initialSubTab);
+  }, [initialSubTab]);
+
+  const openEntryModal = (kind: 'sales' | 'purchases') => {
+    if (isGuest) {
+      onRequireLogin?.();
+      return;
+    }
+    setSubTab(kind);
+    setSelectedProductId('');
+    setQuantity('1');
+    setPartyId('');
+    setTotalAmount('');
+    setPaidAmount('');
+    setQuickCost('');
+    setPayMethod('cash');
+    setNote('');
+    setFormErr('');
+    setShowAddModal(true);
+  };
+
+  useEffect(() => {
+    if (autoOpenAddNonce && autoOpenAddNonce > 0) {
+      openEntryModal(initialSubTab);
+      onAutoOpenConsumed?.();
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [autoOpenAddNonce]);
+
+  const handleProductChange = (prodId: string, qtyStr: string) => {
+    setSelectedProductId(prodId);
+    const prod = activeProducts.find((p) => p.productId === prodId);
+    const qty = Math.max(0, Number(qtyStr || 0));
+    if (prod && qty > 0) {
+      const unitPaisa = subTab === 'sales' ? prod.sellingPricePaisa : prod.purchasePricePaisa;
+      const calc = Math.round((unitPaisa / 100) * qty * 100) / 100;
+      setTotalAmount(String(calc));
+      if (payMethod !== 'credit') {
+        setPaidAmount(String(calc));
+      }
+    }
+  };
+
+  const handleQuantityChange = (qtyStr: string) => {
+    setQuantity(qtyStr);
+    if (selectedProductId) {
+      const prod = activeProducts.find((p) => p.productId === selectedProductId);
+      const qty = Math.max(0, Number(qtyStr || 0));
+      if (prod && qty > 0) {
+        const unitPaisa = subTab === 'sales' ? prod.sellingPricePaisa : prod.purchasePricePaisa;
+        const calc = Math.round((unitPaisa / 100) * qty * 100) / 100;
+        setTotalAmount(String(calc));
+        if (payMethod !== 'credit') {
+          setPaidAmount(String(calc));
+        }
+      }
+    }
+  };
+
+  const handleSubmit = (e: React.FormEvent) => {
+    e.preventDefault();
+    setFormErr('');
+    const total = Number(totalAmount);
+    const paid =
+      payMethod === 'credit'
+        ? 0
+        : paidAmount.trim() === ''
+        ? 0
+        : Number(paidAmount);
+    const qty = Number(quantity || 1);
+    const parsedQuickCost =
+      subTab === 'sales' && !selectedProductId && quickCost.trim() !== ''
+        ? Number(quickCost)
+        : undefined;
+
+    if (!Number.isFinite(total) || total <= 0) {
+      setFormErr('মোট টাকার পরিমাণ ০-এর বেশি হতে হবে');
+      return;
+    }
+    if (!Number.isFinite(paid) || paid < 0 || paid > total) {
+      setFormErr('পরিশোধিত টাকা ০ থেকে মোট টাকার মধ্যে হতে হবে');
+      return;
+    }
+    if (
+      parsedQuickCost !== undefined &&
+      (!Number.isFinite(parsedQuickCost) || parsedQuickCost < 0)
+    ) {
+      setFormErr('পণ্যের ক্রয়মূল্য ০ বা তার বেশি হতে হবে');
+      return;
+    }
+    if (selectedProductId && (!Number.isFinite(qty) || qty <= 0)) {
+      setFormErr('পণ্যের সঠিক পরিমাণ লিখুন');
+      return;
+    }
+    if (total - paid > 0 && !partyId) {
+      setFormErr(
+        subTab === 'sales'
+          ? 'বাকি বিক্রির জন্য কাস্টমার নির্বাচন করুন'
+          : 'বাকি ক্রয়ের জন্য সাপ্লায়ার নির্বাচন করুন'
+      );
+      return;
+    }
+
+    try {
+      if (subTab === 'sales') {
+        onAddSale({
+          ...(selectedProductId ? { productId: selectedProductId, quantity: qty } : {}),
+          ...(partyId ? { customerId: partyId } : {}),
+          totalTaka: total,
+          paidTaka: paid,
+          ...(parsedQuickCost !== undefined ? { quickCostTaka: parsedQuickCost } : {}),
+          paymentMethod: payMethod,
+          note: note.trim(),
+        });
+      } else {
+        onAddPurchase({
+          ...(selectedProductId ? { productId: selectedProductId, quantity: qty, unitCostTaka: total / qty } : {}),
+          ...(partyId ? { supplierId: partyId } : {}),
+          totalTaka: total,
+          paidTaka: paid,
+          paymentMethod: payMethod,
+          note: note.trim(),
+        });
+      }
+      setShowAddModal(false);
+    } catch (err) {
+      setFormErr(err instanceof Error ? err.message : 'সংরক্ষণ করতে সমস্যা হয়েছে');
+    }
+  };
+
+  const totalNum = Number(totalAmount || 0);
+  const livePaidNum =
+    payMethod === 'credit'
+      ? 0
+      : paidAmount.trim() === ''
+      ? 0
+      : Number(paidAmount);
+  const liveDuePaisa =
+    Number.isFinite(totalNum) && Number.isFinite(livePaidNum) && totalNum > livePaidNum
+      ? Math.round((totalNum - livePaidNum) * 100)
+      : 0;
+
   return (
     <div className="space-y-4">
       <div className="grid grid-cols-2 gap-2 bg-[#EEF4F1] p-1 rounded-full">
         <button
           type="button"
           onClick={() => setSubTab('sales')}
-          className={`py-2 rounded-full text-xs font-bold ${
+          className={`py-2 rounded-full text-xs sm:text-sm font-bold ${
             subTab === 'sales' ? 'bg-[#0E8A44] text-white' : 'text-[#0B2545]'
           }`}
         >
@@ -643,13 +842,25 @@ export function SalesPurchasesView({
         <button
           type="button"
           onClick={() => setSubTab('purchases')}
-          className={`py-2 rounded-full text-xs font-bold ${
+          className={`py-2 rounded-full text-xs sm:text-sm font-bold ${
             subTab === 'purchases' ? 'bg-[#0E8A44] text-white' : 'text-[#0B2545]'
           }`}
         >
           ক্রয় হিসাব ({purchases.length})
         </button>
       </div>
+
+      {/* Primary Add Sale / Add Purchase CTA */}
+      <button
+        type="button"
+        onClick={() => openEntryModal(subTab)}
+        className="w-full py-3.5 px-5 rounded-full bg-gradient-to-r from-[#0B6E3D] to-[#12A150] hover:opacity-95 text-white font-bold text-sm sm:text-base shadow-sm flex items-center justify-center gap-2 transition-all"
+      >
+        <Plus className="w-5 h-5" />
+        <span>
+          {subTab === 'sales' ? 'নতুন বিক্রি যোগ করুন' : 'নতুন ক্রয় যোগ করুন'}
+        </span>
+      </button>
 
       <div className="space-y-2.5">
         {subTab === 'sales' &&
@@ -674,6 +885,12 @@ export function SalesPurchasesView({
             </div>
           ))}
 
+        {subTab === 'sales' && sales.length === 0 && (
+          <div className="bg-white rounded-2xl p-8 text-center border border-slate-200">
+            <p className="text-sm font-semibold text-slate-500">এখনো কোনো বিক্রি রেকর্ড নেই</p>
+          </div>
+        )}
+
         {subTab === 'purchases' &&
           purchases.map((p) => (
             <div key={p.purchaseId} className="bg-white rounded-2xl p-3.5 border border-slate-200 flex justify-between items-center text-xs">
@@ -683,12 +900,211 @@ export function SalesPurchasesView({
                 </p>
                 <p className="text-slate-500">{p.purchaseDate.slice(0, 10)} · {p.paymentMethod}</p>
               </div>
-              <p className="font-extrabold text-sm text-[#0B2545] tabular-nums">
-                {formatBDT(p.totalAmountPaisa, decimalEnabled)}
-              </p>
+              <div className="text-right">
+                <p className="font-extrabold text-sm text-[#0B2545] tabular-nums">
+                  {formatBDT(p.totalAmountPaisa, decimalEnabled)}
+                </p>
+                {p.dueAmountPaisa > 0 && (
+                  <p className="text-rose-600 font-semibold tabular-nums">
+                    বাকি: {formatBDT(p.dueAmountPaisa, decimalEnabled)}
+                  </p>
+                )}
+              </div>
             </div>
           ))}
+
+        {subTab === 'purchases' && purchases.length === 0 && (
+          <div className="bg-white rounded-2xl p-8 text-center border border-slate-200">
+            <p className="text-sm font-semibold text-slate-500">এখনো কোনো ক্রয় রেকর্ড নেই</p>
+          </div>
+        )}
       </div>
+
+      {/* Add Sale / Purchase Modal */}
+      {showAddModal && (
+        <div className="fixed inset-0 z-[60] bg-black/55 backdrop-blur-xs flex items-center justify-center p-3 sm:p-4">
+          <div className="bg-white w-full max-w-md max-h-[88dvh] overflow-y-auto rounded-3xl p-5 sm:p-6 shadow-2xl space-y-4">
+            <div className="flex items-center justify-between">
+              <h3 className="text-lg font-bold text-[#0B2545]">
+                {subTab === 'sales' ? 'নতুন বিক্রি যোগ করুন' : 'নতুন ক্রয় যোগ করুন'}
+              </h3>
+              <button
+                type="button"
+                onClick={() => setShowAddModal(false)}
+                aria-label="বন্ধ করুন"
+                className="w-8 h-8 rounded-full bg-slate-100 flex items-center justify-center"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <form onSubmit={handleSubmit} className="space-y-3">
+              <div>
+                <label className="block text-xs font-semibold text-slate-600 mb-1">
+                  পণ্য নির্বাচন করুন (ঐচ্ছিক)
+                </label>
+                <select
+                  value={selectedProductId}
+                  onChange={(e) => handleProductChange(e.target.value, quantity)}
+                  className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 text-sm bg-white"
+                >
+                  <option value="">পণ্য ছাড়া সরাসরি টাকা লিখুন</option>
+                  {activeProducts.map((prod) => (
+                    <option key={prod.productId} value={prod.productId}>
+                      {prod.productName} (স্টক: {prod.currentStock} ·{' '}
+                      {formatBDT(
+                        subTab === 'sales' ? prod.sellingPricePaisa : prod.purchasePricePaisa,
+                        decimalEnabled
+                      )}
+                      )
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              {selectedProductId && (
+                <div>
+                  <label className="block text-xs font-semibold text-slate-600 mb-1">পরিমাণ</label>
+                  <input
+                    type="number"
+                    step="0.01"
+                    value={quantity}
+                    onChange={(e) => handleQuantityChange(e.target.value)}
+                    placeholder="1"
+                    className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 text-sm"
+                  />
+                </div>
+              )}
+
+              <div>
+                <label className="block text-xs font-semibold text-slate-600 mb-1">
+                  {subTab === 'sales' ? 'কাস্টমার (ঐচ্ছিক)' : 'সাপ্লায়ার (ঐচ্ছিক)'}
+                </label>
+                <select
+                  value={partyId}
+                  onChange={(e) => setPartyId(e.target.value)}
+                  className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 text-sm bg-white"
+                >
+                  <option value="">সাধারণ / নগদ</option>
+                  {subTab === 'sales'
+                    ? activeCustomers.map((c) => (
+                        <option key={c.customerId} value={c.customerId}>
+                          {c.name} ({c.phoneNumber})
+                        </option>
+                      ))
+                    : activeSuppliers.map((s) => (
+                        <option key={s.supplierId} value={s.supplierId}>
+                          {s.name} ({s.phoneNumber})
+                        </option>
+                      ))}
+                </select>
+              </div>
+
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-xs font-semibold text-slate-600 mb-1">মোট টাকা (৳) *</label>
+                  <input
+                    type="number"
+                    step="0.01"
+                    value={totalAmount}
+                    onChange={(e) => {
+                      setTotalAmount(e.target.value);
+                      if (payMethod !== 'credit') setPaidAmount(e.target.value);
+                    }}
+                    placeholder="0"
+                    className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 text-sm font-bold"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-semibold text-slate-600 mb-1">পরিশোধের মাধ্যম</label>
+                  <select
+                    value={payMethod}
+                    onChange={(e) => {
+                      const next = e.target.value as PaymentMethod;
+                      setPayMethod(next);
+                      if (next === 'credit') {
+                        setPaidAmount('0');
+                      } else if (totalAmount) {
+                        setPaidAmount(totalAmount);
+                      }
+                    }}
+                    className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 text-sm bg-white"
+                  >
+                    <option value="cash">নগদ ক্যাশ</option>
+                    <option value="bkash">বিকাশ</option>
+                    <option value="nagad">নগদ (মোবাইল)</option>
+                    <option value="bank">ব্যাংক</option>
+                    <option value="credit">পুরোটাই বাকি</option>
+                  </select>
+                </div>
+              </div>
+
+              {payMethod !== 'credit' && (
+                <div>
+                  <label className="block text-xs font-semibold text-slate-600 mb-1">
+                    নগদ/জমা টাকা (৳) — বাকি থাকলে কম লিখুন বা ০ দিন
+                  </label>
+                  <input
+                    type="number"
+                    step="0.01"
+                    value={paidAmount}
+                    onChange={(e) => setPaidAmount(e.target.value)}
+                    placeholder="0"
+                    className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 text-sm"
+                  />
+                </div>
+              )}
+
+              {liveDuePaisa > 0 && (
+                <div className="px-3 py-2 rounded-xl bg-amber-50 border border-amber-200 text-xs font-bold text-[#0B2545] flex items-center justify-between">
+                  <span>বাকি থাকবে ({subTab === 'sales' ? 'পাবো' : 'দিবো'})</span>
+                  <span className="tabular-nums text-rose-600">
+                    {formatBDT(liveDuePaisa, decimalEnabled)}
+                  </span>
+                </div>
+              )}
+
+              {subTab === 'sales' && !selectedProductId && (
+                <div>
+                  <label className="block text-xs font-semibold text-slate-600 mb-1">
+                    পণ্যের ক্রয়মূল্য (ঐচ্ছিক ৳ — সঠিক লাভ হিসাবের জন্য)
+                  </label>
+                  <input
+                    type="number"
+                    step="0.01"
+                    value={quickCost}
+                    onChange={(e) => setQuickCost(e.target.value)}
+                    placeholder="ফাঁকা রাখলে আনুমানিক ৮০% ক্রয়মূল্য ধরা হবে"
+                    className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 text-sm"
+                  />
+                  <p className="text-[11px] text-slate-500 mt-1">
+                    স্টক থেকে পণ্য সিলেক্ট করলে ক্রয়মূল্য স্বয়ংক্রিয়ভাবে হিসাব হয়।
+                  </p>
+                </div>
+              )}
+
+              <div>
+                <label className="block text-xs font-semibold text-slate-600 mb-1">নোট (ঐচ্ছিক)</label>
+                <input
+                  type="text"
+                  value={note}
+                  onChange={(e) => setNote(e.target.value)}
+                  placeholder="বিবরণ লিখুন"
+                  className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 text-sm"
+                />
+              </div>
+
+              {formErr && <p className="text-xs text-rose-600 font-medium">{formErr}</p>}
+              <button
+                type="submit"
+                className="w-full py-3 rounded-xl bg-[#0E8A44] text-white font-bold text-sm hover:bg-[#0B7338]"
+              >
+                সংরক্ষণ করুন
+              </button>
+            </form>
+          </div>
+        </div>
+      )}
     </div>
   );
 }
@@ -799,8 +1215,8 @@ export function SubscriptionModal({
   ];
 
   return (
-    <div className="fixed inset-0 z-50 bg-black/50 backdrop-blur-xs flex items-end sm:items-center justify-center p-0 sm:p-4">
-      <div className="bg-white w-full sm:max-w-md rounded-t-3xl sm:rounded-3xl p-5 space-y-3">
+    <div className="fixed inset-0 z-[60] bg-black/55 backdrop-blur-xs flex items-center justify-center p-3 sm:p-4">
+      <div className="bg-white w-full max-w-md max-h-[88dvh] overflow-y-auto rounded-3xl p-5 space-y-3 shadow-2xl">
         <div className="flex items-center justify-between">
           <h3 className="text-lg font-bold text-[#0B2545] flex items-center gap-2">
             <Crown className="w-5 h-5 text-[#D99B16]" />
@@ -851,8 +1267,8 @@ export function NotificationsModal({
   onClose: () => void;
 }) {
   return (
-    <div className="fixed inset-0 z-50 bg-black/50 backdrop-blur-xs flex items-end sm:items-center justify-center p-0 sm:p-4">
-      <div className="bg-white w-full sm:max-w-md rounded-t-3xl sm:rounded-3xl p-5 space-y-3">
+    <div className="fixed inset-0 z-[60] bg-black/55 backdrop-blur-xs flex items-center justify-center p-3 sm:p-4">
+      <div className="bg-white w-full max-w-md max-h-[88dvh] overflow-y-auto rounded-3xl p-5 space-y-3 shadow-2xl">
         <div className="flex items-center justify-between">
           <h3 className="text-base font-bold text-[#0B2545]">নোটিফিকেশন ও ট্যালি-মেসেজ</h3>
           <button type="button" onClick={onClose} aria-label="বন্ধ করুন" className="w-8 h-8 rounded-full bg-slate-100 flex items-center justify-center">
@@ -860,24 +1276,33 @@ export function NotificationsModal({
           </button>
         </div>
         <div className="space-y-2 max-h-72 overflow-y-auto">
-          {notifications.map((n) => (
-            <div
-              key={n.notificationId}
-              className={`p-3 rounded-2xl border text-xs ${
-                n.isRead ? 'bg-slate-50 border-slate-100' : 'bg-[#EBF9F1] border-emerald-200'
-              }`}
-            >
-              <p className="font-bold text-[#0B2545]">{n.title}</p>
-              <p className="text-slate-600 mt-0.5">{n.body}</p>
-            </div>
-          ))}
+          {notifications.length === 0 ? (
+            <p className="text-xs text-slate-500 text-center py-6">
+              কোনো নতুন নোটিফিকেশন নেই
+            </p>
+          ) : (
+            notifications.map((n) => (
+              <div
+                key={n.notificationId}
+                className={`p-3 rounded-2xl border text-xs ${
+                  n.isRead ? 'bg-slate-50 border-slate-100' : 'bg-[#EBF9F1] border-emerald-200'
+                }`}
+              >
+                <p className="font-bold text-[#0B2545]">{n.title}</p>
+                <p className="text-slate-600 mt-0.5">{n.body}</p>
+              </div>
+            ))
+          )}
         </div>
         <button
           type="button"
-          onClick={onMarkAllRead}
+          onClick={() => {
+            onMarkAllRead();
+            onClose();
+          }}
           className="w-full py-2.5 rounded-xl bg-[#0B2545] text-white font-bold text-xs"
         >
-          সব পঠিত হিসেবে চিহ্নিত করুন
+          ঠিক আছে
         </button>
       </div>
     </div>
@@ -907,7 +1332,7 @@ export function PinLockOverlay({
   };
 
   return (
-    <div className="fixed inset-0 z-50 bg-[#0B2545] text-white flex items-center justify-center p-6">
+    <div className="fixed inset-0 z-[60] bg-[#0B2545] text-white flex items-center justify-center p-6">
       <form onSubmit={handleSubmit} className="w-full max-w-xs bg-white/10 backdrop-blur-md rounded-3xl p-6 text-center space-y-4 border border-white/15">
         <div className="w-12 h-12 mx-auto rounded-full bg-[#0E8A44] flex items-center justify-center">
           <Lock className="w-6 h-6 text-white" />

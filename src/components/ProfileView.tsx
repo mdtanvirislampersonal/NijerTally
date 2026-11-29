@@ -88,9 +88,11 @@ export function ProfileView({
   const [memPhone, setMemPhone] = useState('');
   const [memRole, setMemRole] = useState<Exclude<MemberRole, 'owner'>>('staff');
   const [inviteError, setInviteError] = useState('');
+  const [imgFailed, setImgFailed] = useState(false);
 
   const isGuest = !isCloudSignedIn;
   const allowTeamManage = canManageTeam(isGuest, currentRole);
+  const avatarInitial = (profile.fullName || 'N').trim().charAt(0).toUpperCase();
 
   const menuRows = [
     {
@@ -195,20 +197,25 @@ export function ProfileView({
       {/* User Header Card */}
       <div className="bg-white rounded-3xl p-4 sm:p-5 border border-slate-200/80 shadow-2xs flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div className="flex items-center gap-4">
-          <div className="w-20 h-20 rounded-full overflow-hidden border-2 border-emerald-200 bg-slate-100 shrink-0">
-            <img
-              src={profile.photoURL || '/src/assets/images/bangladeshi_shop_owner_avatar_1795933583540.jpg'}
-              alt={profile.fullName}
-              referrerPolicy="no-referrer"
-              className="w-full h-full object-cover"
-            />
+          <div className="w-20 h-20 rounded-full overflow-hidden border-2 border-emerald-200 bg-[#E8F8EE] flex items-center justify-center shrink-0">
+            {profile.photoURL && !imgFailed ? (
+              <img
+                src={profile.photoURL}
+                alt={profile.fullName}
+                referrerPolicy="no-referrer"
+                onError={() => setImgFailed(true)}
+                className="w-full h-full object-cover"
+              />
+            ) : (
+              <span className="text-2xl font-extrabold text-[#0E8A44]">{avatarInitial}</span>
+            )}
           </div>
           <div className="min-w-0">
             <h2 className="text-lg sm:text-xl font-extrabold text-[#0B2545] truncate">
               {profile.fullName}
             </h2>
             <p className="text-xs sm:text-sm text-slate-600 truncate">
-              {isGuest ? 'গেস্ট ভিউ (শুধু দেখার জন্য)' : profile.email || profile.phoneNumber}
+              {isGuest ? 'গেস্ট ভিউ (শুধু দেখার জন্য)' : profile.email || profile.phoneNumber || 'গুগল অ্যাকাউন্ট'}
             </p>
             <div className="mt-1.5 flex items-center gap-2 flex-wrap">
               <button
@@ -256,8 +263,8 @@ export function ProfileView({
         </div>
       </div>
 
-      {/* Settings List */}
-      <div className="bg-white rounded-3xl border border-slate-200/80 shadow-2xs divide-y divide-slate-100 overflow-hidden">
+      {/* Settings List — 2-column on desktop so all options including Refer & About stay visible */}
+      <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
         {menuRows.map((row) => {
           const Icon = row.icon;
           return (
@@ -265,7 +272,7 @@ export function ProfileView({
               key={row.id}
               type="button"
               onClick={row.onClick}
-              className="w-full text-left px-4 py-3.5 flex items-center gap-3.5 hover:bg-[#F4FBF7] transition-colors"
+              className="w-full text-left px-4 py-3.5 rounded-2xl bg-white border border-slate-200/80 shadow-2xs flex items-center gap-3.5 hover:bg-[#F4FBF7] hover:border-emerald-200 transition-colors"
             >
               <div className={`w-10 h-10 rounded-full flex items-center justify-center shrink-0 ${row.color}`}>
                 <Icon className="w-5 h-5" />
@@ -282,8 +289,8 @@ export function ProfileView({
 
       {/* General Settings Modal */}
       {modal === 'general' && (
-        <div className="fixed inset-0 z-50 bg-black/50 backdrop-blur-xs flex items-end sm:items-center justify-center p-0 sm:p-4">
-          <div className="bg-white w-full sm:max-w-md rounded-t-3xl sm:rounded-3xl p-5 space-y-4">
+        <div className="fixed inset-0 z-[60] bg-black/55 backdrop-blur-xs flex items-center justify-center p-3 sm:p-4">
+          <div className="bg-white w-full max-w-md max-h-[88dvh] overflow-y-auto rounded-3xl p-5 space-y-4 shadow-2xl">
             <div className="flex items-center justify-between">
               <h3 className="text-base font-bold text-[#0B2545]">সাধারণ সেটিংস</h3>
               <button type="button" onClick={() => setModal(null)} aria-label="বন্ধ করুন" className="w-8 h-8 rounded-full bg-slate-100 flex items-center justify-center">
@@ -322,8 +329,8 @@ export function ProfileView({
 
       {/* Profile Edit Modal */}
       {modal === 'profile_edit' && (
-        <div className="fixed inset-0 z-50 bg-black/50 backdrop-blur-xs flex items-end sm:items-center justify-center p-0 sm:p-4">
-          <div className="bg-white w-full sm:max-w-md rounded-t-3xl sm:rounded-3xl p-5 space-y-4">
+        <div className="fixed inset-0 z-[60] bg-black/55 backdrop-blur-xs flex items-center justify-center p-3 sm:p-4">
+          <div className="bg-white w-full max-w-md max-h-[88dvh] overflow-y-auto rounded-3xl p-5 space-y-4 shadow-2xl">
             <div className="flex items-center justify-between">
               <h3 className="text-base font-bold text-[#0B2545]">প্রোফাইল সম্পাদনা</h3>
               <button type="button" onClick={() => setModal(null)} aria-label="বন্ধ করুন" className="w-8 h-8 rounded-full bg-slate-100 flex items-center justify-center">
@@ -368,8 +375,8 @@ export function ProfileView({
 
       {/* Security PIN Modal */}
       {modal === 'security' && (
-        <div className="fixed inset-0 z-50 bg-black/50 backdrop-blur-xs flex items-end sm:items-center justify-center p-0 sm:p-4">
-          <div className="bg-white w-full sm:max-w-md rounded-t-3xl sm:rounded-3xl p-5 space-y-4">
+        <div className="fixed inset-0 z-[60] bg-black/55 backdrop-blur-xs flex items-center justify-center p-3 sm:p-4">
+          <div className="bg-white w-full max-w-md max-h-[88dvh] overflow-y-auto rounded-3xl p-5 space-y-4 shadow-2xl">
             <div className="flex items-center justify-between">
               <h3 className="text-base font-bold text-[#0B2545]">অ্যাপ সিকিউরিটি (PIN Lock)</h3>
               <button type="button" onClick={() => setModal(null)} aria-label="বন্ধ করুন" className="w-8 h-8 rounded-full bg-slate-100 flex items-center justify-center">
@@ -414,8 +421,8 @@ export function ProfileView({
 
       {/* Team RBAC & Cloud Backup Modal */}
       {modal === 'team' && (
-        <div className="fixed inset-0 z-50 bg-black/50 backdrop-blur-xs flex items-end sm:items-center justify-center p-0 sm:p-4">
-          <div className="bg-white w-full sm:max-w-lg max-h-[88vh] overflow-y-auto rounded-t-3xl sm:rounded-3xl p-5 space-y-4">
+        <div className="fixed inset-0 z-[60] bg-black/55 backdrop-blur-xs flex items-center justify-center p-3 sm:p-4">
+          <div className="bg-white w-full max-w-lg max-h-[88dvh] overflow-y-auto rounded-3xl p-5 space-y-4 shadow-2xl">
             <div className="flex items-center justify-between">
               <div>
                 <h3 className="text-base font-bold text-[#0B2545]">ব্যবসার মেম্বার ও ক্লাউড ব্যাকআপ</h3>
@@ -591,8 +598,8 @@ export function ProfileView({
 
       {/* Support / About Modals */}
       {(modal === 'support' || modal === 'about') && (
-        <div className="fixed inset-0 z-50 bg-black/50 backdrop-blur-xs flex items-end sm:items-center justify-center p-0 sm:p-4">
-          <div className="bg-white w-full sm:max-w-md rounded-t-3xl sm:rounded-3xl p-5 space-y-3">
+        <div className="fixed inset-0 z-[60] bg-black/55 backdrop-blur-xs flex items-center justify-center p-3 sm:p-4">
+          <div className="bg-white w-full max-w-md max-h-[88dvh] overflow-y-auto rounded-3xl p-5 space-y-4 shadow-2xl">
             <div className="flex items-center justify-between">
               <h3 className="text-base font-bold text-[#0B2545]">
                 {modal === 'support' ? 'রেফার ও হেল্প সাপোর্ট' : 'নিজের ট্যালি সম্পর্কে'}
@@ -601,11 +608,35 @@ export function ProfileView({
                 <X className="w-4 h-4" />
               </button>
             </div>
-            <p className="text-sm text-slate-600 leading-relaxed">
-              {modal === 'support'
-                ? 'আপনার ব্যবসায়ী বন্ধুদের নিজের ট্যালি রেফার করে গোল্ড প্ল্যানে বিশেষ ছাড় পান। সাপোর্টের জন্য ইমেইল করুন: support@nijertally.app'
-                : 'নিজের ট্যালি (NijerTally) বাংলাদেশের ক্ষুদ্র ও মাঝারি ব্যবসায়ীদের জন্য নির্মিত আধুনিক বাংলা ডিজিটাল হিসাব খাতা ও মাল্টি-বিজনেস ম্যানেজমেন্ট অ্যাপ।'}
-            </p>
+            {modal === 'support' ? (
+              <div className="space-y-3">
+                <div className="p-3.5 rounded-2xl bg-[#F4FBF7] border border-emerald-200 space-y-1">
+                  <p className="text-xs font-semibold text-slate-600">আপনার রেফারেল কোড</p>
+                  <p className="text-lg font-extrabold tracking-wider text-[#0E8A44]">
+                    TALLY-{profile.uid.slice(-6).toUpperCase()}
+                  </p>
+                </div>
+                <p className="text-sm text-slate-600 leading-relaxed">
+                  আপনার ব্যবসায়ী বন্ধুদের নিজের ট্যালি রেফার করে গোল্ড প্ল্যানে বিশেষ ছাড় ও ৩০ দিন ফ্রি বোনাস পান।
+                </p>
+                <div className="p-3 rounded-xl bg-slate-50 text-xs text-slate-600 space-y-1">
+                  <p className="font-bold text-[#0B2545]">হেল্প ও সাপোর্ট যোগাযোগ</p>
+                  <p>ইমেইল: support@nijertally.app</p>
+                </div>
+              </div>
+            ) : (
+              <div className="space-y-3 text-sm text-slate-600 leading-relaxed">
+                <p>
+                  নিজের ট্যালি (NijerTally) বাংলাদেশের ক্ষুদ্র ও মাঝারি ব্যবসায়ীদের জন্য নির্মিত আধুনিক বাংলা ডিজিটাল হিসাব খাতা ও মাল্টি-বিজনেস ম্যানেজমেন্ট অ্যাপ।
+                </p>
+                <div className="p-3 rounded-2xl bg-slate-50 text-xs space-y-1">
+                  <p className="font-bold text-[#0B2545]">অ্যাপের মূল সুবিধাসমূহ</p>
+                  <p>• কাস্টমার ও সাপ্লায়ার বাকি হিসাব (পাবো / দিবো)</p>
+                  <p>• দৈনিক ক্যাশ বক্স, স্টক ও বেচা-কেনা ব্যবস্থাপনা</p>
+                  <p>• গুগল অ্যাকাউন্ট দিয়ে নিরাপদ ক্লাউড সিঙ্ক ও টিম রোল</p>
+                </div>
+              </div>
+            )}
           </div>
         </div>
       )}

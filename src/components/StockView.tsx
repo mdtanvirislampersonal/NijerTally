@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { Search, Plus, Pencil, Trash2, Package, X, AlertTriangle } from 'lucide-react';
 import { Product, ProductUnit, StockMovement } from '../types/ledger';
 import { formatBDT } from '../accounting/ledgerEngine';
@@ -8,6 +8,8 @@ interface StockViewProps {
   stockMovements: StockMovement[];
   decimalEnabled: boolean;
   isGuest?: boolean;
+  autoOpenAddNonce?: number;
+  onAutoOpenConsumed?: () => void;
   onRequireLogin?: () => void;
   onAddProduct: (data: {
     productName: string;
@@ -44,6 +46,8 @@ export function StockView({
   stockMovements,
   decimalEnabled,
   isGuest,
+  autoOpenAddNonce,
+  onAutoOpenConsumed,
   onRequireLogin,
   onAddProduct,
   onUpdateProduct,
@@ -91,6 +95,14 @@ export function StockView({
     setFormError('');
     setShowModal(true);
   };
+
+  useEffect(() => {
+    if (autoOpenAddNonce && autoOpenAddNonce > 0) {
+      openAdd();
+      onAutoOpenConsumed?.();
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [autoOpenAddNonce]);
 
   const openEdit = (p: Product) => {
     if (isGuest) {
@@ -252,6 +264,23 @@ export function StockView({
               <div className="flex items-center gap-1.5 shrink-0">
                 <button
                   type="button"
+                  onClick={() => {
+                    if (isGuest) {
+                      onRequireLogin?.();
+                      return;
+                    }
+                    setAdjustingProduct(product);
+                    setAdjType('stock_in');
+                    setAdjQty('');
+                  }}
+                  aria-label={`${product.productName} স্টক যোগ`}
+                  className="px-2.5 h-9 rounded-xl bg-emerald-50 text-[#0E8A44] hover:bg-emerald-100 text-xs font-bold flex items-center gap-1 transition-colors"
+                >
+                  <Plus className="w-3.5 h-3.5" />
+                  <span>স্টক</span>
+                </button>
+                <button
+                  type="button"
                   onClick={() => openEdit(product)}
                   aria-label={`${product.productName} সম্পাদনা`}
                   className="w-9 h-9 rounded-xl bg-sky-50 text-[#1565C0] hover:bg-sky-100 flex items-center justify-center transition-colors"
@@ -278,10 +307,24 @@ export function StockView({
         })}
       </div>
 
+      {visibleProducts.length === 0 && (
+        <div className="bg-white rounded-2xl p-8 text-center border border-slate-200 space-y-2">
+          <p className="text-sm font-semibold text-slate-500">এখনো কোনো পণ্য যোগ করা হয়নি</p>
+          <button
+            type="button"
+            onClick={openAdd}
+            className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[#0E8A44] text-white text-xs font-bold"
+          >
+            <Plus className="w-4 h-4" />
+            <span>প্রথম পণ্য যোগ করুন</span>
+          </button>
+        </div>
+      )}
+
       {/* Add/Edit Product Modal */}
       {showModal && (
-        <div className="fixed inset-0 z-50 bg-black/50 backdrop-blur-xs flex items-end sm:items-center justify-center p-0 sm:p-4">
-          <div className="bg-white w-full sm:max-w-md rounded-t-3xl sm:rounded-3xl p-5 sm:p-6 shadow-xl">
+        <div className="fixed inset-0 z-[60] bg-black/55 backdrop-blur-xs flex items-center justify-center p-3 sm:p-4">
+          <div className="bg-white w-full sm:max-w-md max-h-[88dvh] overflow-y-auto rounded-3xl p-5 sm:p-6 shadow-2xl">
             <div className="flex items-center justify-between mb-4">
               <h3 className="text-lg font-bold text-[#0B2545]">
                 {editingProduct ? 'পণ্য সম্পাদনা করুন' : 'নতুন পণ্য যোগ করুন'}
@@ -382,8 +425,8 @@ export function StockView({
 
       {/* Stock Adjustment Modal */}
       {adjustingProduct && (
-        <div className="fixed inset-0 z-50 bg-black/50 backdrop-blur-xs flex items-end sm:items-center justify-center p-0 sm:p-4">
-          <div className="bg-white w-full sm:max-w-md rounded-t-3xl sm:rounded-3xl p-5 shadow-xl space-y-4">
+        <div className="fixed inset-0 z-[60] bg-black/55 backdrop-blur-xs flex items-center justify-center p-3 sm:p-4">
+          <div className="bg-white w-full sm:max-w-md max-h-[88dvh] overflow-y-auto rounded-3xl p-5 shadow-2xl space-y-4">
             <div className="flex items-center justify-between">
               <h3 className="text-base font-bold text-[#0B2545]">
                 স্টক সমন্বয় — {adjustingProduct.productName}

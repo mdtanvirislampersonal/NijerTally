@@ -9,7 +9,7 @@
         "fullName": { "type": "string", "minLength": 1, "maxLength": 120 },
         "phoneNumber": { "type": "string", "maxLength": 24 },
         "email": { "type": "string", "format": "email", "maxLength": 160 },
-        "photoURL": { "type": "string", "maxLength": 500 },
+        "photoURL": { "type": "string", "maxLength": 1000 },
         "primaryBusinessId": { "type": "string", "maxLength": 128 },
         "preferredLanguage": { "type": "string", "enum": ["bn", "en"] },
         "accountStatus": { "type": "string", "enum": ["active", "suspended"] },
@@ -43,7 +43,7 @@
         "ownerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
         "ownerName": { "type": "string", "minLength": 1, "maxLength": 120 },
         "ownerPhone": { "type": "string", "maxLength": 24 },
-        "logoURL": { "type": "string", "maxLength": 500 },
+        "logoURL": { "type": "string", "maxLength": 1000 },
         "address": { "type": "string", "maxLength": 300 },
         "district": { "type": "string", "maxLength": 80 },
         "upazila": { "type": "string", "maxLength": 80 },
@@ -161,7 +161,7 @@
         "minimumStock": { "type": "number" },
         "stockValuePaisa": { "type": "integer" },
         "description": { "type": "string", "maxLength": 500 },
-        "imageURL": { "type": "string", "maxLength": 500 },
+        "imageURL": { "type": "string", "maxLength": 1000 },
         "isActive": { "type": "boolean" },
         "createdBy": { "type": "string", "minLength": 1, "maxLength": 128 },
         "createdAt": { "type": "string", "format": "date-time" },
@@ -485,7 +485,7 @@
         "autoRenew": { "type": "boolean" },
         "updatedAt": { "type": "string", "format": "date-time" }
       },
-      "required": ["planId", "planName", "status", "startedAt", "autoRenew", "updatedAt"]
+      "required": ["planId", "status", "updatedAt"]
     }
   },
   "firestore": {

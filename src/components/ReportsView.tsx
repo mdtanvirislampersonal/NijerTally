@@ -131,62 +131,72 @@ export function ReportsView({
 
       {/* 3 Metric Summary Cards */}
       {tab === 'sales_purchase' && (
-        <div className="grid grid-cols-3 gap-2.5">
-          <div className="bg-[#DCF5E6] rounded-2xl p-3 text-center">
-            <p className="text-[11px] sm:text-xs font-semibold text-slate-700 mb-0.5">মোট বিক্রি</p>
-            <p className="text-sm sm:text-lg font-extrabold text-[#0B2545] tabular-nums">
-              {formatBDT(kpis.periodSalesPaisa, decimalEnabled)}
-            </p>
+        <div className="space-y-2">
+          <div className="grid grid-cols-3 gap-2.5">
+            <div className="bg-[#DCF5E6] rounded-2xl p-3 text-center">
+              <p className="text-[11px] sm:text-xs font-semibold text-slate-700 mb-0.5">মোট বিক্রি</p>
+              <p className="text-sm sm:text-lg font-extrabold text-[#0B2545] tabular-nums">
+                {formatBDT(kpis.periodSalesPaisa, decimalEnabled)}
+              </p>
+            </div>
+            <div className="bg-[#DCEBFB] rounded-2xl p-3 text-center">
+              <p className="text-[11px] sm:text-xs font-semibold text-slate-700 mb-0.5">মোট কেনা</p>
+              <p className="text-sm sm:text-lg font-extrabold text-[#0B2545] tabular-nums">
+                {formatBDT(kpis.periodPurchasesPaisa, decimalEnabled)}
+              </p>
+            </div>
+            <div className="bg-[#EBE2FC] rounded-2xl p-3 text-center">
+              <p className="text-[11px] sm:text-xs font-semibold text-slate-700 mb-0.5">মোট লাভ</p>
+              <p className="text-sm sm:text-lg font-extrabold text-[#0B2545] tabular-nums">
+                {formatBDT(kpis.periodNetProfitPaisa, decimalEnabled)}
+              </p>
+            </div>
           </div>
-          <div className="bg-[#DCEBFB] rounded-2xl p-3 text-center">
-            <p className="text-[11px] sm:text-xs font-semibold text-slate-700 mb-0.5">মোট কেনা</p>
-            <p className="text-sm sm:text-lg font-extrabold text-[#0B2545] tabular-nums">
-              {formatBDT(kpis.periodPurchasesPaisa, decimalEnabled)}
-            </p>
-          </div>
-          <div className="bg-[#EBE2FC] rounded-2xl p-3 text-center">
-            <p className="text-[11px] sm:text-xs font-semibold text-slate-700 mb-0.5">মোট লাভ</p>
-            <p className="text-sm sm:text-lg font-extrabold text-[#0B2545] tabular-nums">
-              {formatBDT(kpis.periodNetProfitPaisa, decimalEnabled)}
-            </p>
-          </div>
+          <p className="text-[11px] text-slate-500 text-center">
+            লাভ হিসাব: মোট বিক্রি − বিক্রিত পণ্যের ক্রয়মূল্য (COGS) − অপারেটিং খরচ
+          </p>
         </div>
       )}
 
       {tab === 'expense' && (
-        <div className="grid grid-cols-3 gap-2.5">
-          <div className="bg-[#FDEEE1] rounded-2xl p-3 text-center">
-            <p className="text-[11px] font-semibold text-slate-700">মোট খরচ</p>
-            <p className="text-sm sm:text-lg font-extrabold text-[#0B2545] tabular-nums">
-              {formatBDT(kpis.periodExpensesPaisa, decimalEnabled)}
-            </p>
+        <div className="space-y-2">
+          <div className="grid grid-cols-3 gap-2.5">
+            <div className="bg-[#FDEEE1] rounded-2xl p-3 text-center">
+              <p className="text-[11px] font-semibold text-slate-700">মোট খরচ</p>
+              <p className="text-sm sm:text-lg font-extrabold text-[#0B2545] tabular-nums">
+                {formatBDT(kpis.periodExpensesPaisa, decimalEnabled)}
+              </p>
+            </div>
+            <div className="bg-[#DCF5E6] rounded-2xl p-3 text-center">
+              <p className="text-[11px] font-semibold text-slate-700">মোট গ্রস লাভ</p>
+              <p className="text-sm sm:text-lg font-extrabold text-[#0B2545] tabular-nums">
+                {formatBDT(kpis.periodGrossProfitPaisa, decimalEnabled)}
+              </p>
+            </div>
+            <div className="bg-[#EBE2FC] rounded-2xl p-3 text-center">
+              <p className="text-[11px] font-semibold text-slate-700">নিট লাভ</p>
+              <p className="text-sm sm:text-lg font-extrabold text-[#0B2545] tabular-nums">
+                {formatBDT(kpis.periodNetProfitPaisa, decimalEnabled)}
+              </p>
+            </div>
           </div>
-          <div className="bg-[#DCF5E6] rounded-2xl p-3 text-center">
-            <p className="text-[11px] font-semibold text-slate-700">মোট গ্রস লাভ</p>
-            <p className="text-sm sm:text-lg font-extrabold text-[#0B2545] tabular-nums">
-              {formatBDT(kpis.periodGrossProfitPaisa, decimalEnabled)}
-            </p>
-          </div>
-          <div className="bg-[#EBE2FC] rounded-2xl p-3 text-center">
-            <p className="text-[11px] font-semibold text-slate-700">নিট লাভ</p>
-            <p className="text-sm sm:text-lg font-extrabold text-[#0B2545] tabular-nums">
-              {formatBDT(kpis.periodNetProfitPaisa, decimalEnabled)}
-            </p>
-          </div>
+          <p className="text-[11px] text-slate-500 text-center">
+            লাভ হিসাব: মোট বিক্রি − বিক্রিত পণ্যের ক্রয়মূল্য (COGS) − অপারেটিং খরচ
+          </p>
         </div>
       )}
 
       {tab === 'due' && (
         <div className="grid grid-cols-3 gap-2.5">
-          <div className="bg-[#DCF5E6] rounded-2xl p-3 text-center">
-            <p className="text-[11px] font-semibold text-slate-700">মোট পাওনা</p>
-            <p className="text-sm sm:text-lg font-extrabold text-[#0E8A44] tabular-nums">
+          <div className="bg-[#FDECEC] rounded-2xl p-3 text-center">
+            <p className="text-[11px] font-semibold text-slate-700">মোট পাবো</p>
+            <p className="text-sm sm:text-lg font-extrabold text-[#DC2626] tabular-nums">
               {formatBDT(kpis.totalReceivablePaisa, decimalEnabled)}
             </p>
           </div>
-          <div className="bg-[#FDECEC] rounded-2xl p-3 text-center">
-            <p className="text-[11px] font-semibold text-slate-700">মোট দেনা</p>
-            <p className="text-sm sm:text-lg font-extrabold text-[#DC2626] tabular-nums">
+          <div className="bg-[#FEF9C3] rounded-2xl p-3 text-center">
+            <p className="text-[11px] font-semibold text-slate-700">মোট দিবো</p>
+            <p className="text-sm sm:text-lg font-extrabold text-[#CA8A04] tabular-nums">
               {formatBDT(kpis.totalPayablePaisa, decimalEnabled)}
             </p>
           </div>

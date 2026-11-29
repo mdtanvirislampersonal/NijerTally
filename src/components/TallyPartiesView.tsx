@@ -11,7 +11,7 @@ import {
   Archive,
 } from 'lucide-react';
 import { Customer, LedgerEntry, Supplier } from '../types/ledger';
-import { formatBDT, toPaisa } from '../accounting/ledgerEngine';
+import { formatBDT, resolvePartyOpeningBalanceTaka, toPaisa } from '../accounting/ledgerEngine';
 
 interface TallyPartiesViewProps {
   customers: Customer[];
@@ -54,6 +54,7 @@ export function TallyPartiesView({
   const [formPhone, setFormPhone] = useState('');
   const [formExtra, setFormExtra] = useState('');
   const [formOpening, setFormOpening] = useState('');
+  const [formBalanceType, setFormBalanceType] = useState<'pabo' | 'dibo'>('pabo');
   const [formError, setFormError] = useState('');
 
   // Party transaction modal state
@@ -103,29 +104,31 @@ export function TallyPartiesView({
       return;
     }
     const opening = formOpening.trim() ? Number(formOpening) : 0;
-    if (!Number.isFinite(opening)) {
-      setFormError('সঠিক টাকা লিখুন');
+    if (!Number.isFinite(opening) || opening < 0) {
+      setFormError('টাকার পরিমাণ ০ বা তার বেশি হতে হবে');
       return;
     }
+    const signedOpening = resolvePartyOpeningBalanceTaka(activeTab, formBalanceType, opening);
     if (activeTab === 'customer') {
       onAddCustomer({
         name: formName.trim(),
         phoneNumber: formPhone.trim(),
         address: formExtra.trim(),
-        openingBalanceTaka: opening,
+        openingBalanceTaka: signedOpening,
       });
     } else {
       onAddSupplier({
         name: formName.trim(),
         phoneNumber: formPhone.trim(),
         companyName: formExtra.trim(),
-        openingBalanceTaka: opening,
+        openingBalanceTaka: signedOpening,
       });
     }
     setFormName('');
     setFormPhone('');
     setFormExtra('');
     setFormOpening('');
+    setFormBalanceType(activeTab === 'customer' ? 'pabo' : 'dibo');
     setShowAddModal(false);
   };
 
@@ -147,31 +150,35 @@ export function TallyPartiesView({
       setTxError('অবৈধ টাকার পরিমাণ');
       return;
     }
-    if (activeTab === 'customer' && selectedCustomer) {
-      if (txMode === 'credit') {
-        onCustomerCreditSale(selectedCustomer.customerId, amt, txNote.trim() || 'বাকি বিক্রি');
-      } else {
-        onCustomerReceivePayment(
-          selectedCustomer.customerId,
-          amt,
-          txMethod,
-          txNote.trim() || 'বাকি আদায়'
-        );
+    try {
+      if (activeTab === 'customer' && selectedCustomer) {
+        if (txMode === 'credit') {
+          onCustomerCreditSale(selectedCustomer.customerId, amt, txNote.trim() || 'বাকি বিক্রি');
+        } else {
+          onCustomerReceivePayment(
+            selectedCustomer.customerId,
+            amt,
+            txMethod,
+            txNote.trim() || 'বাকি আদায়'
+          );
+        }
+      } else if (activeTab === 'supplier' && selectedSupplier) {
+        if (txMode === 'credit') {
+          onSupplierCreditPurchase(selectedSupplier.supplierId, amt, txNote.trim() || 'বাকি ক্রয়');
+        } else {
+          onSupplierMakePayment(
+            selectedSupplier.supplierId,
+            amt,
+            txMethod,
+            txNote.trim() || 'বাকি পরিশোধ'
+          );
+        }
       }
-    } else if (activeTab === 'supplier' && selectedSupplier) {
-      if (txMode === 'credit') {
-        onSupplierCreditPurchase(selectedSupplier.supplierId, amt, txNote.trim() || 'বাকি ক্রয়');
-      } else {
-        onSupplierMakePayment(
-          selectedSupplier.supplierId,
-          amt,
-          txMethod,
-          txNote.trim() || 'দেনা পরিশোধ'
-        );
-      }
+      setTxAmount('');
+      setTxNote('');
+    } catch (err) {
+      setTxError(err instanceof Error ? err.message : 'লেনদেন সংরক্ষণ করতে সমস্যা হয়েছে');
     }
-    setTxAmount('');
-    setTxNote('');
   };
 
   return (
@@ -216,6 +223,8 @@ export function TallyPartiesView({
             onRequireLogin?.();
             return;
           }
+          setFormError('');
+          setFormBalanceType(activeTab === 'customer' ? 'pabo' : 'dibo');
           setShowAddModal(true);
         }}
         className="w-full py-3.5 px-5 rounded-full bg-gradient-to-r from-[#0B6E3D] to-[#12A150] hover:opacity-95 text-white font-bold text-sm sm:text-base shadow-sm flex items-center justify-center gap-2 transition-all active:scale-[0.99]"
@@ -243,8 +252,9 @@ export function TallyPartiesView({
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-3">
         {activeTab === 'customer' &&
           filteredCustomers.map((c) => {
-            const isReceivable = c.currentBalancePaisa >= 0;
-            const statusLabel = isReceivable ? 'পাওনা' : 'দেনা';
+            const isZero = c.currentBalancePaisa === 0;
+            const isReceivable = c.currentBalancePaisa > 0;
+            const statusLabel = isReceivable ? 'পাবো' : 'দিবো';
             return (
               <button
                 key={c.customerId}
@@ -265,12 +275,16 @@ export function TallyPartiesView({
                 </div>
                 <div
                   className={`px-3 py-1.5 rounded-xl text-right shrink-0 ${
-                    isReceivable
-                      ? 'bg-[#E8F8EE] text-[#0E8A44]'
-                      : 'bg-[#FDECEC] text-[#DC2626]'
+                    isZero
+                      ? 'bg-slate-100 text-slate-600'
+                      : isReceivable
+                      ? 'bg-[#FDECEC] text-[#DC2626] border border-rose-200/80'
+                      : 'bg-[#FEF9C3] text-[#A16207] border border-yellow-300/80'
                   }`}
                 >
-                  <p className="text-[11px] font-semibold leading-none mb-0.5">{statusLabel}</p>
+                  {!isZero && (
+                    <p className="text-[11px] font-semibold leading-none mb-0.5">{statusLabel}</p>
+                  )}
                   <p className="text-xs sm:text-sm font-extrabold tabular-nums">
                     {formatBDT(Math.abs(c.currentBalancePaisa), decimalEnabled)}
                   </p>
@@ -282,7 +296,8 @@ export function TallyPartiesView({
 
         {activeTab === 'supplier' &&
           filteredSuppliers.map((s) => {
-            const isPayable = s.currentBalancePaisa >= 0;
+            const isZero = s.currentBalancePaisa === 0;
+            const isPayable = s.currentBalancePaisa > 0;
             return (
               <button
                 key={s.supplierId}
@@ -303,14 +318,18 @@ export function TallyPartiesView({
                 </div>
                 <div
                   className={`px-3 py-1.5 rounded-xl text-right shrink-0 ${
-                    isPayable
-                      ? 'bg-[#FDECEC] text-[#DC2626]'
-                      : 'bg-[#E8F8EE] text-[#0E8A44]'
+                    isZero
+                      ? 'bg-slate-100 text-slate-600'
+                      : isPayable
+                      ? 'bg-[#FEF9C3] text-[#A16207] border border-yellow-300/80'
+                      : 'bg-[#FDECEC] text-[#DC2626] border border-rose-200/80'
                   }`}
                 >
-                  <p className="text-[11px] font-semibold leading-none mb-0.5">
-                    {isPayable ? 'দেনা' : 'অগ্রিম'}
-                  </p>
+                  {!isZero && (
+                    <p className="text-[11px] font-semibold leading-none mb-0.5">
+                      {isPayable ? 'দিবো' : 'পাবো'}
+                    </p>
+                  )}
                   <p className="text-xs sm:text-sm font-extrabold tabular-nums">
                     {formatBDT(Math.abs(s.currentBalancePaisa), decimalEnabled)}
                   </p>
@@ -330,8 +349,8 @@ export function TallyPartiesView({
 
       {/* Add Customer / Supplier Modal */}
       {showAddModal && (
-        <div className="fixed inset-0 z-50 bg-black/50 backdrop-blur-xs flex items-end sm:items-center justify-center p-0 sm:p-4">
-          <div className="bg-white w-full sm:max-w-md rounded-t-3xl sm:rounded-3xl p-5 sm:p-6 shadow-xl">
+        <div className="fixed inset-0 z-[60] bg-black/55 backdrop-blur-xs flex items-center justify-center p-3 sm:p-4">
+          <div className="bg-white w-full sm:max-w-md max-h-[88dvh] overflow-y-auto rounded-3xl p-5 sm:p-6 shadow-2xl">
             <div className="flex items-center justify-between mb-4">
               <h3 className="text-lg font-bold text-[#0B2545]">
                 {activeTab === 'customer' ? 'নতুন কাস্টমার যোগ করুন' : 'নতুন সাপ্লায়ার যোগ করুন'}
@@ -379,11 +398,43 @@ export function TallyPartiesView({
                 />
               </div>
               <div>
+                <label className="block text-xs font-semibold text-slate-600 mb-1.5">
+                  পূর্বের হিসাবের ধরন
+                </label>
+                <div className="grid grid-cols-2 gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setFormBalanceType('pabo')}
+                    className={`py-2.5 px-3 rounded-xl border text-xs sm:text-sm font-bold transition-colors ${
+                      formBalanceType === 'pabo'
+                        ? 'bg-[#FDECEC] text-[#DC2626] border-[#DC2626] shadow-2xs'
+                        : 'bg-white text-[#0B2545] border-slate-200 hover:bg-rose-50/40'
+                    }`}
+                  >
+                    টাকা পাবো
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setFormBalanceType('dibo')}
+                    className={`py-2.5 px-3 rounded-xl border text-xs sm:text-sm font-bold transition-colors ${
+                      formBalanceType === 'dibo'
+                        ? 'bg-[#FEF9C3] text-[#A16207] border-[#EAB308] shadow-2xs'
+                        : 'bg-white text-[#0B2545] border-slate-200 hover:bg-yellow-50/40'
+                    }`}
+                  >
+                    টাকা দিবো
+                  </button>
+                </div>
+              </div>
+              <div>
                 <label className="block text-xs font-semibold text-slate-600 mb-1">
-                  {activeTab === 'customer' ? 'পূর্বের পাওনা (৳)' : 'পূর্বের দেনা (৳)'}
+                  {formBalanceType === 'pabo'
+                    ? 'টাকার পরিমাণ — পাবো (৳)'
+                    : 'টাকার পরিমাণ — দিবো (৳)'}
                 </label>
                 <input
                   type="number"
+                  min="0"
                   step="0.01"
                   value={formOpening}
                   onChange={(e) => setFormOpening(e.target.value)}
@@ -405,8 +456,8 @@ export function TallyPartiesView({
 
       {/* Party Details & Statement Modal */}
       {(selectedCustomer || selectedSupplier) && (
-        <div className="fixed inset-0 z-50 bg-black/50 backdrop-blur-xs flex items-end sm:items-center justify-center p-0 sm:p-4">
-          <div className="bg-white w-full sm:max-w-lg max-h-[90vh] overflow-y-auto rounded-t-3xl sm:rounded-3xl p-5 sm:p-6 shadow-xl space-y-4">
+        <div className="fixed inset-0 z-[60] bg-black/55 backdrop-blur-xs flex items-center justify-center p-3 sm:p-4">
+          <div className="bg-white w-full sm:max-w-lg max-h-[88dvh] overflow-y-auto rounded-3xl p-5 sm:p-6 shadow-2xl space-y-4">
             <div className="flex items-start justify-between gap-3">
               <div>
                 <h3 className="text-lg font-bold text-[#0B2545]">
@@ -448,30 +499,51 @@ export function TallyPartiesView({
             </div>
 
             {/* Balance banner */}
-            <div className="bg-[#0B2545] text-white rounded-2xl p-4 flex items-center justify-between">
-              <div>
-                <p className="text-xs text-slate-300">বর্তমান ব্যালেন্স</p>
-                <p className="text-2xl font-extrabold tabular-nums">
-                  {formatBDT(
-                    Math.abs(
-                      selectedCustomer?.currentBalancePaisa ??
-                        selectedSupplier?.currentBalancePaisa ??
-                        0
-                    ),
-                    decimalEnabled
+            {(() => {
+              const bal =
+                selectedCustomer?.currentBalancePaisa ??
+                selectedSupplier?.currentBalancePaisa ??
+                0;
+              const badgeLabel =
+                bal === 0
+                  ? null
+                  : selectedCustomer
+                  ? bal > 0
+                    ? 'মোট পাবো'
+                    : 'মোট দিবো'
+                  : bal > 0
+                  ? 'মোট দিবো'
+                  : 'মোট পাবো';
+              return (
+                <div className="bg-[#0B2545] text-white rounded-2xl p-4 flex items-center justify-between">
+                  <div>
+                    <p className="text-xs text-slate-300">বর্তমান ব্যালেন্স</p>
+                    <p
+                      className={`text-2xl font-extrabold tabular-nums ${
+                        badgeLabel === 'মোট পাবো'
+                          ? 'text-[#F87171]'
+                          : badgeLabel === 'মোট দিবো'
+                          ? 'text-[#FACC15]'
+                          : 'text-white'
+                      }`}
+                    >
+                      {formatBDT(Math.abs(bal), decimalEnabled)}
+                    </p>
+                  </div>
+                  {badgeLabel && (
+                    <span
+                      className={`px-3 py-1 rounded-full text-xs font-bold ${
+                        badgeLabel === 'মোট পাবো'
+                          ? 'bg-rose-500/20 text-[#FCA5A5]'
+                          : 'bg-yellow-400/20 text-[#FDE047]'
+                      }`}
+                    >
+                      {badgeLabel}
+                    </span>
                   )}
-                </p>
-              </div>
-              <span className="px-3 py-1 rounded-full text-xs font-bold bg-white/15">
-                {selectedCustomer
-                  ? selectedCustomer.currentBalancePaisa >= 0
-                    ? 'মোট পাওনা'
-                    : 'অগ্রিম জমা'
-                  : (selectedSupplier?.currentBalancePaisa ?? 0) >= 0
-                  ? 'মোট দেনা'
-                  : 'অগ্রিম দেওয়া'}
-              </span>
-            </div>
+                </div>
+              );
+            })()}
 
             {/* Transaction Entry Form */}
             <form onSubmit={handleTxSubmit} className="bg-[#F4FBF7] rounded-2xl p-4 border border-emerald-100 space-y-3">

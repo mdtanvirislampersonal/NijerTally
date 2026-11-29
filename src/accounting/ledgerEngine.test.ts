@@ -15,6 +15,7 @@ import {
   computeBusinessKPIs,
   computeReportSeries,
   formatBDT,
+  resolvePartyOpeningBalanceTaka,
   restoreWorkspaceWithoutDuplicates,
   reverseCashTransactionInWorkspace,
   toPaisa,
@@ -290,3 +291,77 @@ test('purchase, supplier payment, expense, profit calculation, stock adjustment,
   assert.equal(cumSeries[0].salesTaka, 2000);
   assert.equal(cumSeries[0].purchasesTaka, 1500);
 });
+
+test('dashboard totalReceivablePaisa and totalPayablePaisa reflect party mutations and negative advance balances', () => {
+  let ws = createBaseWorkspace();
+  const now = '2026-11-28T13:00:00.000Z';
+
+  // Initial: customer owes 2000, supplier owed 1000
+  let kpis = computeBusinessKPIs(ws, now);
+  assert.equal(kpis.totalReceivablePaisa, toPaisa(2000));
+  assert.equal(kpis.totalPayablePaisa, toPaisa(1000));
+
+  // Customer pays 2500 -> balance becomes -500 (we owe customer 500 advance -> "দিবো")
+  ws = applyCustomerPaymentToWorkspace(ws, {
+    paymentId: 'pay_adv',
+    customerId: 'cust_1',
+    amountPaisa: toPaisa(2500),
+    paymentMethod: 'cash',
+    date: now,
+    actorUid: 'user_1',
+    actorName: 'Tanvir',
+    idempotencyKey: 'idem_pay_adv',
+  });
+  kpis = computeBusinessKPIs(ws, now);
+  assert.equal(kpis.totalReceivablePaisa, 0);
+  assert.equal(kpis.totalPayablePaisa, toPaisa(1500)); // 1000 supplier + 500 customer advance
+
+  // Pay supplier 1300 -> supplier balance becomes -300 (supplier owes us 300 advance -> "পাবো")
+  ws = applySupplierPaymentToWorkspace(ws, {
+    paymentId: 'spay_adv',
+    supplierId: 'sup_1',
+    amountPaisa: toPaisa(1300),
+    paymentMethod: 'cash',
+    date: now,
+    actorUid: 'user_1',
+    actorName: 'Tanvir',
+    idempotencyKey: 'idem_spay_adv',
+  });
+  kpis = computeBusinessKPIs(ws, now);
+  assert.equal(kpis.totalReceivablePaisa, toPaisa(300));
+  assert.equal(kpis.totalPayablePaisa, toPaisa(500));
+});
+
+test('quick sale respects explicit quickCostPaisa for profit calculation', () => {
+  let ws = createBaseWorkspace();
+  const now = '2026-11-28T14:00:00.000Z';
+
+  ws = applySaleToWorkspace(ws, {
+    saleId: 'sale_q1',
+    invoiceNumber: 'INV-Q1',
+    items: [],
+    quickAmountPaisa: toPaisa(1000),
+    quickCostPaisa: toPaisa(700),
+    paidAmountPaisa: toPaisa(1000),
+    paymentMethod: 'cash',
+    saleDate: now,
+    actorUid: 'user_1',
+    actorName: 'Tanvir',
+    idempotencyKey: 'idem_q1',
+  });
+
+  const kpis = computeBusinessKPIs(ws, now);
+  assert.equal(kpis.todaySalesPaisa, toPaisa(1000));
+  assert.equal(kpis.todayProfitPaisa, toPaisa(300));
+  assert.equal(kpis.periodNetProfitPaisa, toPaisa(300));
+});
+
+test('resolvePartyOpeningBalanceTaka supports both pabo and dibo options for customers and suppliers', () => {
+  assert.equal(resolvePartyOpeningBalanceTaka('customer', 'pabo', 1500), 1500);
+  assert.equal(resolvePartyOpeningBalanceTaka('customer', 'dibo', 600), -600);
+  assert.equal(resolvePartyOpeningBalanceTaka('supplier', 'dibo', 2200), 2200);
+  assert.equal(resolvePartyOpeningBalanceTaka('supplier', 'pabo', 400), -400);
+  assert.equal(resolvePartyOpeningBalanceTaka('customer', 'dibo', 0), 0);
+  assert.throws(() => resolvePartyOpeningBalanceTaka('customer', 'pabo', -100));
+});
+

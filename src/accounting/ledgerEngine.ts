@@ -71,6 +71,26 @@ export function calculateSupplierPayable(
   return Math.trunc(openingPayablePaisa) + Math.trunc(creditPurchasesPaisa) - Math.trunc(supplierPaymentsPaisa) - Math.trunc(purchaseReturnsPaisa);
 }
 
+/**
+ * Converts a non-negative opening amount and user-selected direction ('pabo' | 'dibo')
+ * into a signed Taka balance compatible with customer (+ receivable, - payable)
+ * and supplier (+ payable, - receivable) ledgers.
+ */
+export function resolvePartyOpeningBalanceTaka(
+  partyType: 'customer' | 'supplier',
+  direction: 'pabo' | 'dibo',
+  amountTaka: number
+): number {
+  if (!Number.isFinite(amountTaka) || amountTaka < 0) {
+    throw new Error('টাকার পরিমাণ ০ বা তার বেশি হতে হবে');
+  }
+  if (amountTaka === 0) return 0;
+  if (partyType === 'customer') {
+    return direction === 'pabo' ? amountTaka : -amountTaka;
+  }
+  return direction === 'dibo' ? amountTaka : -amountTaka;
+}
+
 export function calculateCashBalance(
   openingCashPaisa: number,
   transactions: Pick<CashTransaction, 'amountPaisa' | 'direction' | 'isReversed'>[]
@@ -117,13 +137,21 @@ export function computeBusinessKPIs(
   data: BusinessWorkspaceData,
   referenceDateIso = new Date().toISOString()
 ): BusinessKPIs {
-  const totalReceivablePaisa = data.customers
-    .filter((c) => c.isActive && c.currentBalancePaisa > 0)
-    .reduce((sum, c) => sum + c.currentBalancePaisa, 0);
+  const totalReceivablePaisa =
+    data.customers
+      .filter((c) => c.isActive && c.currentBalancePaisa > 0)
+      .reduce((sum, c) => sum + c.currentBalancePaisa, 0) +
+    data.suppliers
+      .filter((s) => s.isActive && s.currentBalancePaisa < 0)
+      .reduce((sum, s) => sum + Math.abs(s.currentBalancePaisa), 0);
 
-  const totalPayablePaisa = data.suppliers
-    .filter((s) => s.isActive && s.currentBalancePaisa > 0)
-    .reduce((sum, s) => sum + s.currentBalancePaisa, 0);
+  const totalPayablePaisa =
+    data.suppliers
+      .filter((s) => s.isActive && s.currentBalancePaisa > 0)
+      .reduce((sum, s) => sum + s.currentBalancePaisa, 0) +
+    data.customers
+      .filter((c) => c.isActive && c.currentBalancePaisa < 0)
+      .reduce((sum, c) => sum + Math.abs(c.currentBalancePaisa), 0);
 
   const currentCashPaisa = calculateCashBalance(data.business.openingCashPaisa, data.cashTransactions);
 
@@ -283,6 +311,7 @@ export interface CreateSaleInput {
   customerId?: string;
   items: { productId: string; quantity: number; unitPricePaisa?: number; discountPaisa?: number }[];
   quickAmountPaisa?: number; // For quick cash sale without line items
+  quickCostPaisa?: number; // Optional COGS when selling without inventory item
   discountPaisa?: number;
   taxPaisa?: number;
   paidAmountPaisa: number;
@@ -358,13 +387,17 @@ export function applySaleToWorkspace(
       throw new Error('বিক্রির পরিমাণ শূন্যের বেশি হতে হবে');
     }
     subtotalPaisa = Math.trunc(input.quickAmountPaisa);
+    const resolvedQuickCostPaisa =
+      input.quickCostPaisa !== undefined && Number.isFinite(input.quickCostPaisa)
+        ? Math.max(0, Math.trunc(input.quickCostPaisa))
+        : Math.round(subtotalPaisa * 0.8);
     resolvedItems.push({
       productId: 'quick_sale',
       productName: input.note?.trim() || 'ক্যাশ বেচা',
       quantity: 1,
       unit: 'Piece',
       unitPricePaisa: subtotalPaisa,
-      purchaseCostPaisa: Math.round(subtotalPaisa * 0.8),
+      purchaseCostPaisa: resolvedQuickCostPaisa,
       discountPaisa: 0,
       totalPaisa: subtotalPaisa,
     });
@@ -854,7 +887,7 @@ export function applySupplierPaymentToWorkspace(
     debitPaisa: amount,
     creditPaisa: 0,
     balanceEffectPaisa: -amount,
-    description: input.note?.trim() || 'দেনা পরিশোধ',
+    description: input.note?.trim() || 'বাকি পরিশোধ',
     transactionDate: input.date,
     idempotencyKey: input.idempotencyKey,
     createdBy: input.actorUid,
@@ -871,7 +904,7 @@ export function applySupplierPaymentToWorkspace(
     paymentMethod: input.paymentMethod,
     referenceType: 'payment',
     referenceId: input.paymentId,
-    description: `দেনা পরিশোধ — ${sup.name}`,
+    description: `বাকি পরিশোধ — ${sup.name}`,
     transactionDate: input.date,
     idempotencyKey: input.idempotencyKey,
     createdBy: input.actorUid,

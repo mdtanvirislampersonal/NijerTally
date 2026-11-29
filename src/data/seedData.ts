@@ -19,7 +19,7 @@ export const DEFAULT_NOTIFICATIONS: AppNotification[] = [
   {
     notificationId: 'notif_1',
     title: 'বাকি আদায়ের তাগাদা',
-    body: 'রহিম উদ্দিনের কাছে ৳ 2,500 পাওনা রয়েছে। আজ তাগাদা পাঠান।',
+    body: 'রহিম উদ্দিনের কাছে ৳ 2,500 পাবো। আজ তাগাদা পাঠান।',
     type: 'payment_reminder',
     businessId: 'biz_amar_dokan',
     referenceId: 'cust_rahim',

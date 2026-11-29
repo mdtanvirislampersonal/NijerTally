@@ -36,31 +36,9 @@ export function MenuView({ business, onSelect }: MenuViewProps) {
   ];
 
   return (
-    <div className="space-y-5">
-      {/* Gold Trial Card */}
-      <div className="bg-[#FDF8E6] border border-amber-200 rounded-3xl p-4 sm:p-5 shadow-2xs">
-        <div className="flex items-center gap-3.5 mb-3.5">
-          <div className="w-12 h-12 rounded-2xl bg-[#F5B731]/20 flex items-center justify-center shrink-0">
-            <Crown className="w-7 h-7 text-[#D99B16]" />
-          </div>
-          <div>
-            <p className="text-base font-extrabold text-[#0B2545]">নিজের ট্যালি গোল্ড ট্রায়াল</p>
-            <p className="text-sm font-bold text-[#0E8A44]">
-              বাকি: {business.trialDaysRemaining} দিন
-            </p>
-          </div>
-        </div>
-        <button
-          type="button"
-          onClick={() => onSelect('subscription')}
-          className="w-full py-3 rounded-full bg-[#F5C524] hover:bg-[#EAB614] text-[#0B2545] font-extrabold text-sm shadow-xs transition-colors"
-        >
-          এখনই আপগ্রেড করুন
-        </button>
-      </div>
-
+    <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
       {/* Main Sections */}
-      <div>
+      <div className="lg:col-span-7">
         <h3 className="text-sm sm:text-base font-extrabold text-[#0B2545] mb-2.5">
           প্রধান সেকশনসমূহ
         </h3>
@@ -87,39 +65,62 @@ export function MenuView({ business, onSelect }: MenuViewProps) {
         </div>
       </div>
 
-      {/* Other Options */}
-      <div>
-        <h3 className="text-sm sm:text-base font-extrabold text-[#0B2545] mb-2.5">
-          অন্যান্য অপশন
-        </h3>
-        <div className="bg-white rounded-3xl border border-slate-200/80 shadow-2xs divide-y divide-slate-100 overflow-hidden">
+      {/* Right column on desktop: Gold Trial Card + Other Options */}
+      <div className="lg:col-span-5 space-y-5">
+        <div className="bg-[#FDF8E6] border border-amber-200 rounded-3xl p-4 sm:p-5 shadow-2xs">
+          <div className="flex items-center gap-3.5 mb-3.5">
+            <div className="w-12 h-12 rounded-2xl bg-[#F5B731]/20 flex items-center justify-center shrink-0">
+              <Crown className="w-7 h-7 text-[#D99B16]" />
+            </div>
+            <div>
+              <p className="text-base font-extrabold text-[#0B2545]">নিজের ট্যালি গোল্ড ট্রায়াল</p>
+              <p className="text-sm font-bold text-[#0E8A44]">
+                বাকি: {business.trialDaysRemaining} দিন
+              </p>
+            </div>
+          </div>
           <button
             type="button"
-            onClick={() => onSelect('backup')}
-            className="w-full text-left px-4 py-3.5 flex items-center gap-3.5 hover:bg-[#F4FBF7] transition-colors"
+            onClick={() => onSelect('subscription')}
+            className="w-full py-3 rounded-full bg-[#F5C524] hover:bg-[#EAB614] text-[#0B2545] font-extrabold text-sm shadow-xs transition-colors"
           >
-            <div className="w-9 h-9 rounded-xl bg-sky-50 text-[#1565C0] flex items-center justify-center shrink-0">
-              <CloudUpload className="w-5 h-5" />
-            </div>
-            <span className="flex-1 text-sm sm:text-base font-bold text-[#0B2545]">
-              ডাটা ব্যাকআপ
-            </span>
-            <ChevronRight className="w-5 h-5 text-slate-400 shrink-0" />
+            এখনই আপগ্রেড করুন
           </button>
+        </div>
 
-          <button
-            type="button"
-            onClick={() => onSelect('profile')}
-            className="w-full text-left px-4 py-3.5 flex items-center gap-3.5 hover:bg-[#F4FBF7] transition-colors"
-          >
-            <div className="w-9 h-9 rounded-xl bg-blue-50 text-[#1D4ED8] flex items-center justify-center shrink-0">
-              <Megaphone className="w-5 h-5" />
-            </div>
-            <span className="flex-1 text-sm sm:text-base font-bold text-[#0B2545]">
-              অ্যাপ নিয়ে বলুন
-            </span>
-            <ChevronRight className="w-5 h-5 text-slate-400 shrink-0" />
-          </button>
+        <div>
+          <h3 className="text-sm sm:text-base font-extrabold text-[#0B2545] mb-2.5">
+            অন্যান্য অপশন
+          </h3>
+          <div className="bg-white rounded-3xl border border-slate-200/80 shadow-2xs divide-y divide-slate-100 overflow-hidden">
+            <button
+              type="button"
+              onClick={() => onSelect('backup')}
+              className="w-full text-left px-4 py-3.5 flex items-center gap-3.5 hover:bg-[#F4FBF7] transition-colors"
+            >
+              <div className="w-9 h-9 rounded-xl bg-sky-50 text-[#1565C0] flex items-center justify-center shrink-0">
+                <CloudUpload className="w-5 h-5" />
+              </div>
+              <span className="flex-1 text-sm sm:text-base font-bold text-[#0B2545]">
+                ডাটা ব্যাকআপ
+              </span>
+              <ChevronRight className="w-5 h-5 text-slate-400 shrink-0" />
+            </button>
+
+            <button
+              type="button"
+              onClick={() => onSelect('profile')}
+              className="w-full text-left px-4 py-3.5 flex items-center gap-3.5 hover:bg-[#F4FBF7] transition-colors"
+            >
+              <div className="w-9 h-9 rounded-xl bg-blue-50 text-[#1D4ED8] flex items-center justify-center shrink-0">
+                <Megaphone className="w-5 h-5" />
+              </div>
+              <span className="flex-1 text-sm sm:text-base font-bold text-[#0B2545]">
+                অ্যাপ নিয়ে বলুন
+              </span>
+              <ChevronRight className="w-5 h-5 text-slate-400 shrink-0" />
+            </button>
+          </div>
         </div>
       </div>
     </div>

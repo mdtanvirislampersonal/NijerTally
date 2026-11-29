@@ -11,6 +11,10 @@ import {
   MessageSquareText,
   Wallet,
   TrendingUp,
+  Plus,
+  ShoppingCart,
+  ShoppingBag,
+  UserPlus,
 } from 'lucide-react';
 import { Business, MemberRole } from '../types/ledger';
 import { BusinessKPIs, formatBDT } from '../accounting/ledgerEngine';
@@ -27,7 +31,10 @@ export type FeatureRoute =
   | 'cashbox'
   | 'subscription'
   | 'tally'
-  | 'reports';
+  | 'reports'
+  | 'new_sale'
+  | 'new_purchase'
+  | 'add_product';
 
 interface HomeDashboardProps {
   business: Business;
@@ -70,12 +77,17 @@ export function HomeDashboard({
       ? 'ফ্রি প্ল্যান'
       : 'গোল্ড প্রো';
 
+  const profitMarginPct =
+    kpis.todaySalesPaisa > 0
+      ? Math.round((kpis.todayProfitPaisa / kpis.todaySalesPaisa) * 100)
+      : 0;
+
   return (
-    <div className="space-y-4 lg:space-y-6">
+    <div className="space-y-3 sm:space-y-4 lg:space-y-6">
       {/* Top Business Switcher Card + Desktop 2-col layout */}
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 lg:gap-6 items-stretch">
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-3 sm:gap-4 lg:gap-6 items-stretch">
         {/* Left column on desktop: Business Card + Gold Banner */}
-        <div className="lg:col-span-5 flex flex-col gap-4">
+        <div className="lg:col-span-5 flex flex-col gap-3 sm:gap-4">
           <button
             type="button"
             onClick={onOpenBusinessSwitcher}
@@ -93,7 +105,7 @@ export function HomeDashboard({
                 <ChevronDown className="w-4 h-4 text-[#0B2545] shrink-0" />
               </div>
               <p className="text-xs sm:text-sm font-medium text-slate-600 tabular-nums">
-                {business.ownerPhone}
+                {business.ownerPhone || business.address || 'আমার ব্যবসা'}
               </p>
               <div className="mt-1.5 flex items-center gap-2 flex-wrap">
                 <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-[#F5B731] text-[#0B2545] text-[11px] font-bold">
@@ -132,8 +144,8 @@ export function HomeDashboard({
               onClick={() => onNavigate('tally')}
               className="text-left pr-3 hover:opacity-90 transition-opacity"
             >
-              <p className="text-xs sm:text-sm text-slate-200 font-medium mb-1">মোট পাওনা</p>
-              <p className="text-2xl sm:text-3xl font-extrabold tracking-tight tabular-nums text-white">
+              <p className="text-xs sm:text-sm text-rose-200 font-medium mb-1">মোট পাবো</p>
+              <p className="text-2xl sm:text-3xl font-extrabold tracking-tight tabular-nums text-[#F87171]">
                 {formatBDT(kpis.totalReceivablePaisa, decimalEnabled)}
               </p>
             </button>
@@ -142,8 +154,8 @@ export function HomeDashboard({
               onClick={() => onNavigate('tally')}
               className="text-left pl-4 hover:opacity-90 transition-opacity"
             >
-              <p className="text-xs sm:text-sm text-slate-200 font-medium mb-1">মোট দেনা</p>
-              <p className="text-2xl sm:text-3xl font-extrabold tracking-tight tabular-nums text-[#F5B731]">
+              <p className="text-xs sm:text-sm text-yellow-200 font-medium mb-1">মোট দিবো</p>
+              <p className="text-2xl sm:text-3xl font-extrabold tracking-tight tabular-nums text-[#FACC15]">
                 {formatBDT(kpis.totalPayablePaisa, decimalEnabled)}
               </p>
             </button>
@@ -156,11 +168,18 @@ export function HomeDashboard({
                 <span className="text-2xl sm:text-3xl font-extrabold tracking-tight tabular-nums text-white">
                   {formatBDT(kpis.todayProfitPaisa, decimalEnabled)}
                 </span>
-                <span className="inline-flex items-center gap-0.5 px-2.5 py-0.5 rounded-full bg-[#16A34A] text-white text-xs font-bold">
+                <span
+                  className={`inline-flex items-center gap-0.5 px-2.5 py-0.5 rounded-full text-white text-xs font-bold ${
+                    kpis.todayProfitPaisa >= 0 ? 'bg-[#16A34A]' : 'bg-rose-600'
+                  }`}
+                >
                   <TrendingUp className="w-3 h-3" />
-                  12%
+                  {profitMarginPct}%
                 </span>
               </div>
+              <p className="text-[11px] text-slate-300/90 mt-1">
+                হিসাব: বিক্রি − পণ্যের ক্রয়মূল্য − খরচ
+              </p>
             </div>
 
             {/* Ascending green profit bar graphic matching UI */}
@@ -175,8 +194,8 @@ export function HomeDashboard({
       </div>
 
       {/* 8-Tile Feature Grid (4 columns x 2 rows) */}
-      <div className="bg-white rounded-3xl p-4 sm:p-5 border border-emerald-100/80 shadow-xs">
-        <div className="grid grid-cols-4 gap-3 sm:gap-4">
+      <div className="bg-white rounded-3xl p-3 sm:p-5 border border-emerald-100/80 shadow-xs">
+        <div className="grid grid-cols-4 gap-2 sm:gap-4">
           {tiles.map((tile) => {
             const Icon = tile.icon;
             return (
@@ -196,6 +215,42 @@ export function HomeDashboard({
             );
           })}
         </div>
+      </div>
+
+      {/* Quick Insert Action Bar */}
+      <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
+        <button
+          type="button"
+          onClick={() => onNavigate('new_sale')}
+          className="py-2.5 px-3 rounded-2xl bg-[#0E8A44] hover:bg-[#0B7338] text-white font-bold text-xs sm:text-sm flex items-center justify-center gap-1.5 shadow-2xs transition-colors"
+        >
+          <ShoppingCart className="w-4 h-4 shrink-0" />
+          <span>+ নতুন বিক্রি</span>
+        </button>
+        <button
+          type="button"
+          onClick={() => onNavigate('new_purchase')}
+          className="py-2.5 px-3 rounded-2xl bg-[#0B2545] hover:bg-[#10335F] text-white font-bold text-xs sm:text-sm flex items-center justify-center gap-1.5 shadow-2xs transition-colors"
+        >
+          <ShoppingBag className="w-4 h-4 shrink-0" />
+          <span>+ নতুন ক্রয়</span>
+        </button>
+        <button
+          type="button"
+          onClick={() => onNavigate('add_product')}
+          className="py-2.5 px-3 rounded-2xl bg-white hover:bg-[#F3FCF7] text-[#0B2545] border border-emerald-200 font-bold text-xs sm:text-sm flex items-center justify-center gap-1.5 shadow-2xs transition-colors"
+        >
+          <Plus className="w-4 h-4 text-[#0E8A44] shrink-0" />
+          <span>পণ্য যোগ</span>
+        </button>
+        <button
+          type="button"
+          onClick={() => onNavigate('tally')}
+          className="py-2.5 px-3 rounded-2xl bg-white hover:bg-[#F3FCF7] text-[#0B2545] border border-emerald-200 font-bold text-xs sm:text-sm flex items-center justify-center gap-1.5 shadow-2xs transition-colors"
+        >
+          <UserPlus className="w-4 h-4 text-[#0E8A44] shrink-0" />
+          <span>কাস্টমার/বাকি</span>
+        </button>
       </div>
 
       {/* Quick Live Snapshot Strip for Desktop & Mobile */}

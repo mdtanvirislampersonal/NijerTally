@@ -84,25 +84,29 @@ export function CashBoxView({
       return;
     }
 
-    if (modalKind === 'sale') {
-      onQuickCashSale(num, method, note.trim() || 'ক্যাশ বেচা');
-    } else if (modalKind === 'purchase') {
-      onQuickCashPurchase(num, method, note.trim() || 'ক্যাশ কেনা');
-    } else if (modalKind === 'expense') {
-      onQuickExpense(num, expenseCategory, note.trim() || expenseCategory, method);
-    } else if (modalKind === 'owner') {
-      onOwnerCash(
-        ownerDirection,
-        num,
-        method,
-        note.trim() || (ownerDirection === 'out' ? 'মালিক উত্তোলন' : 'মালিক জমা')
-      );
-    } else if (modalKind === 'reconcile') {
-      onReconcileCash(num);
+    try {
+      if (modalKind === 'sale') {
+        onQuickCashSale(num, method, note.trim() || 'ক্যাশ বেচা');
+      } else if (modalKind === 'purchase') {
+        onQuickCashPurchase(num, method, note.trim() || 'ক্যাশ কেনা');
+      } else if (modalKind === 'expense') {
+        onQuickExpense(num, expenseCategory, note.trim() || expenseCategory, method);
+      } else if (modalKind === 'owner') {
+        onOwnerCash(
+          ownerDirection,
+          num,
+          method,
+          note.trim() || (ownerDirection === 'out' ? 'মালিক উত্তোলন' : 'মালিক জমা')
+        );
+      } else if (modalKind === 'reconcile') {
+        onReconcileCash(num);
+      }
+      setAmount('');
+      setNote('');
+      setModalKind(null);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'সংরক্ষণ করতে সমস্যা হয়েছে');
     }
-    setAmount('');
-    setNote('');
-    setModalKind(null);
   };
 
   return (
@@ -310,8 +314,8 @@ export function CashBoxView({
 
       {/* Quick Cash Entry / Reconcile Modal */}
       {modalKind && (
-        <div className="fixed inset-0 z-50 bg-black/50 backdrop-blur-xs flex items-end sm:items-center justify-center p-0 sm:p-4">
-          <div className="bg-white w-full sm:max-w-md rounded-t-3xl sm:rounded-3xl p-5 sm:p-6 shadow-xl">
+        <div className="fixed inset-0 z-[60] bg-black/55 backdrop-blur-xs flex items-center justify-center p-3 sm:p-4">
+          <div className="bg-white w-full max-w-md max-h-[88dvh] overflow-y-auto rounded-3xl p-5 sm:p-6 shadow-2xl">
             <div className="flex items-center justify-between mb-4">
               <h3 className="text-lg font-bold text-[#0B2545]">
                 {modalKind === 'sale' && 'ক্যাশ বেচা (Sale)'}
@@ -440,8 +444,8 @@ export function CashBoxView({
 
       {/* Transaction Detail & Reversal Modal */}
       {selectedTx && (
-        <div className="fixed inset-0 z-50 bg-black/50 backdrop-blur-xs flex items-end sm:items-center justify-center p-0 sm:p-4">
-          <div className="bg-white w-full sm:max-w-sm rounded-t-3xl sm:rounded-3xl p-5 shadow-xl space-y-4">
+        <div className="fixed inset-0 z-[60] bg-black/55 backdrop-blur-xs flex items-center justify-center p-3 sm:p-4">
+          <div className="bg-white w-full max-w-sm max-h-[88dvh] overflow-y-auto rounded-3xl p-5 shadow-2xl space-y-4">
             <div className="flex items-center justify-between">
               <h3 className="text-base font-bold text-[#0B2545]">লেনদেনের বিবরণ</h3>
               <button

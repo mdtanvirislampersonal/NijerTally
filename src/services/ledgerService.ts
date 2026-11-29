@@ -132,7 +132,7 @@ function mapBusinessDoc(bId: string, bData: Record<string, unknown>, fallbackUid
     businessType: String(bData.businessType || 'মুদি দোকান'),
     ownerId: String(bData.ownerId || fallbackUid),
     ownerName: String(bData.ownerName || fallbackName),
-    ownerPhone: String(bData.ownerPhone || '+8801610032562'),
+    ownerPhone: String(bData.ownerPhone || ''),
     address: String(bData.address || 'বাংলাদেশ'),
     district: String(bData.district || 'ঢাকা'),
     upazila: String(bData.upazila || 'মিরপুর'),
@@ -152,6 +152,7 @@ function mapBusinessDoc(bId: string, bData: Record<string, unknown>, fallbackUid
 function mapCustomerDoc(d: Record<string, unknown>): Customer {
   return {
     ...(d as unknown as Customer),
+    isActive: d.isActive !== false,
     openingBalancePaisa: Number(d.openingBalancePaisa ?? 0),
     currentBalancePaisa: Number(d.currentBalancePaisa ?? 0),
     totalCreditPaisa: Number(d.totalCreditPaisa ?? 0),
@@ -164,6 +165,7 @@ function mapCustomerDoc(d: Record<string, unknown>): Customer {
 function mapSupplierDoc(d: Record<string, unknown>): Supplier {
   return {
     ...(d as unknown as Supplier),
+    isActive: d.isActive !== false,
     openingBalancePaisa: Number(d.openingBalancePaisa ?? 0),
     currentBalancePaisa: Number(d.currentBalancePaisa ?? 0),
     totalPurchasePaisa: Number(d.totalPurchasePaisa ?? 0),
@@ -176,6 +178,7 @@ function mapSupplierDoc(d: Record<string, unknown>): Supplier {
 function mapProductDoc(d: Record<string, unknown>): Product {
   return {
     ...(d as unknown as Product),
+    isActive: d.isActive !== false,
     purchasePricePaisa: Number(d.purchasePricePaisa ?? 0),
     sellingPricePaisa: Number(d.sellingPricePaisa ?? 0),
     currentStock: Number(d.currentStock ?? 0),
@@ -465,13 +468,13 @@ export async function acceptPendingInvitesForUser(
   const acceptedInvites: BusinessInvite[] = [];
   const q = query(
     collection(db, 'businessInvites'),
-    where('invitedEmail', '==', normalized),
-    where('status', '==', 'pending')
+    where('invitedEmail', '==', normalized)
   );
   const snap = await getDocs(q);
 
   for (const inviteDoc of snap.docs) {
     const invite = mapInviteDoc(inviteDoc.data());
+    if (invite.status !== 'pending') continue;
     try {
       const existingRefSnap = await getDoc(doc(db, 'users', uid, 'businessRefs', invite.businessId));
       const existingMemberSnap = await getDoc(
@@ -534,9 +537,10 @@ export async function syncUserAndLoadFromFirestore(
   try {
     const userRef = doc(db, 'users', uid);
     const userSnap = await getDoc(userRef);
-    let storedPhone = '+8801610032562';
+    let storedPhone = '';
     let storedName = displayName || 'ব্যবসায়ী';
     let storedPrimaryId = '';
+    let resolvedPhoto = photoURL || '';
 
     if (!userSnap.exists()) {
       await setDoc(userRef, {
@@ -544,7 +548,7 @@ export async function syncUserAndLoadFromFirestore(
         fullName: storedName,
         email: normalizedEmail,
         phoneNumber: storedPhone,
-        photoURL: photoURL || '',
+        photoURL: resolvedPhoto,
         primaryBusinessId: '',
         preferredLanguage: 'bn',
         accountStatus: 'active',
@@ -555,17 +559,22 @@ export async function syncUserAndLoadFromFirestore(
     } else {
       const existingData = userSnap.data();
       storedName = String(existingData.fullName || storedName);
-      storedPhone = String(existingData.phoneNumber || storedPhone);
+      storedPhone = String(existingData.phoneNumber || '');
       storedPrimaryId = String(existingData.primaryBusinessId || '');
+      resolvedPhoto = photoURL || String(existingData.photoURL || '');
       await updateDoc(userRef, {
-        ...(photoURL ? { photoURL } : {}),
+        ...(resolvedPhoto ? { photoURL: resolvedPhoto } : {}),
         lastLoginAt: serverTimestamp(),
         updatedAt: serverTimestamp(),
       });
     }
 
     // 1. Auto-accept any email invitations for Admin / Staff roles
-    await acceptPendingInvitesForUser(uid, storedName, normalizedEmail);
+    try {
+      await acceptPendingInvitesForUser(uid, storedName, normalizedEmail);
+    } catch (inviteErr) {
+      console.warn('Pending invite check skipped:', inviteErr);
+    }
 
     // 2. Read user business references
     const refsSnap = await getDocs(collection(db, 'users', uid, 'businessRefs'));
@@ -671,7 +680,7 @@ export async function syncUserAndLoadFromFirestore(
           fullName: storedName,
           email: normalizedEmail,
           phoneNumber: storedPhone,
-          photoURL: photoURL || DEFAULT_USER_PROFILE.photoURL,
+          photoURL: resolvedPhoto,
           primaryBusinessId: bizId,
           preferredLanguage: 'bn',
           accountStatus: 'active',
@@ -681,7 +690,7 @@ export async function syncUserAndLoadFromFirestore(
         },
         workspaces: { [bizId]: cleanWs },
         activeBusinessId: bizId,
-        notifications: DEFAULT_NOTIFICATIONS,
+        notifications: [],
         security: { pinEnabled: false, biometricEnabled: false, updatedAt: now },
       };
     }
@@ -728,17 +737,17 @@ export async function syncUserAndLoadFromFirestore(
         fullName: storedName,
         email: normalizedEmail,
         phoneNumber: storedPhone,
-        photoURL: photoURL || DEFAULT_USER_PROFILE.photoURL,
+        photoURL: resolvedPhoto,
         primaryBusinessId: activeBusinessId,
         preferredLanguage: 'bn',
         accountStatus: 'active',
-        createdAt: new Date().toISOString(),
-        updatedAt: new Date().toISOString(),
+        createdAt: userSnap.exists() ? tsToIso(userSnap.data().createdAt) : new Date().toISOString(),
+        updatedAt: userSnap.exists() ? tsToIso(userSnap.data().updatedAt) : new Date().toISOString(),
         lastLoginAt: new Date().toISOString(),
       },
       workspaces,
       activeBusinessId,
-      notifications: DEFAULT_NOTIFICATIONS,
+      notifications: [],
       security,
     };
   } catch (error) {
@@ -759,13 +768,13 @@ export function subscribeToPendingInvitesForEmail(
   if (!normalized) return () => {};
   const q = query(
     collection(db, 'businessInvites'),
-    where('invitedEmail', '==', normalized),
-    where('status', '==', 'pending')
+    where('invitedEmail', '==', normalized)
   );
   return onSnapshot(
     q,
     async (snap) => {
-      if (snap.empty) return;
+      const hasPending = snap.docs.some((d) => d.data().status === 'pending');
+      if (!hasPending) return;
       const accepted = await acceptPendingInvitesForUser(uid, fullName, normalized);
       if (accepted.length > 0) {
         onAccepted(accepted);
@@ -874,6 +883,99 @@ export function subscribeToBusinessWorkspace(
     )
   );
 
+  unsubs.push(
+    onSnapshot(
+      collection(db, 'businesses', businessId, 'sales'),
+      async (snap) => {
+        try {
+          const list: Sale[] = await Promise.all(
+            snap.docs.map(async (sDoc) => {
+              const sd = sDoc.data();
+              const itemSnap = await getDocs(
+                collection(db, 'businesses', businessId, 'sales', sDoc.id, 'items')
+              );
+              const items: SaleItem[] = itemSnap.docs.map((idDoc) => {
+                const it = idDoc.data();
+                return {
+                  productId: String(it.productId),
+                  productName: String(it.productName),
+                  quantity: Number(it.quantity ?? 0),
+                  unit: String(it.unit || 'Piece'),
+                  unitPricePaisa: Number(it.unitPricePaisa ?? 0),
+                  purchaseCostPaisa: Number(it.purchaseCostPaisa ?? 0),
+                  discountPaisa: Number(it.discountPaisa ?? 0),
+                  totalPaisa: Number(it.totalPaisa ?? 0),
+                };
+              });
+              return {
+                ...(sd as unknown as Sale),
+                subtotalPaisa: Number(sd.subtotalPaisa ?? 0),
+                discountPaisa: Number(sd.discountPaisa ?? 0),
+                taxPaisa: Number(sd.taxPaisa ?? 0),
+                totalAmountPaisa: Number(sd.totalAmountPaisa ?? 0),
+                paidAmountPaisa: Number(sd.paidAmountPaisa ?? 0),
+                dueAmountPaisa: Number(sd.dueAmountPaisa ?? 0),
+                saleDate: tsToIso(sd.saleDate),
+                createdAt: tsToIso(sd.createdAt),
+                updatedAt: tsToIso(sd.updatedAt),
+                items,
+              };
+            })
+          );
+          onPatch({ sales: sortDesc(list) });
+        } catch (err) {
+          console.error('Sales live sync error:', err);
+        }
+      },
+      (err) => handleFirestoreError(err, OperationType.LIST, `businesses/${businessId}/sales`)
+    )
+  );
+
+  unsubs.push(
+    onSnapshot(
+      collection(db, 'businesses', businessId, 'purchases'),
+      async (snap) => {
+        try {
+          const list: Purchase[] = await Promise.all(
+            snap.docs.map(async (pDoc) => {
+              const pd = pDoc.data();
+              const itemSnap = await getDocs(
+                collection(db, 'businesses', businessId, 'purchases', pDoc.id, 'items')
+              );
+              const items: PurchaseItem[] = itemSnap.docs.map((idDoc) => {
+                const it = idDoc.data();
+                return {
+                  productId: String(it.productId),
+                  productName: String(it.productName),
+                  quantity: Number(it.quantity ?? 0),
+                  unit: String(it.unit || 'Piece'),
+                  unitCostPaisa: Number(it.unitCostPaisa ?? 0),
+                  totalPaisa: Number(it.totalPaisa ?? 0),
+                };
+              });
+              return {
+                ...(pd as unknown as Purchase),
+                subtotalPaisa: Number(pd.subtotalPaisa ?? 0),
+                discountPaisa: Number(pd.discountPaisa ?? 0),
+                totalAmountPaisa: Number(pd.totalAmountPaisa ?? 0),
+                paidAmountPaisa: Number(pd.paidAmountPaisa ?? 0),
+                dueAmountPaisa: Number(pd.dueAmountPaisa ?? 0),
+                purchaseDate: tsToIso(pd.purchaseDate),
+                createdAt: tsToIso(pd.createdAt),
+                updatedAt: tsToIso(pd.updatedAt),
+                items,
+              };
+            })
+          );
+          onPatch({ purchases: sortDesc(list) });
+        } catch (err) {
+          console.error('Purchases live sync error:', err);
+        }
+      },
+      (err) => handleFirestoreError(err, OperationType.LIST, `businesses/${businessId}/purchases`)
+    )
+  );
+
   return () => {
     unsubs.forEach((u) => u());
   };
@@ -881,19 +983,24 @@ export function subscribeToBusinessWorkspace(
 
 export function subscribeToBusinessInvites(
   businessId: string,
+  invitedByUid: string,
   enabled: boolean,
   onInvites: (invites: BusinessInvite[]) => void
 ): Unsubscribe {
-  if (!enabled) {
+  if (!enabled || !invitedByUid) {
     onInvites([]);
     return () => {};
   }
-  const q = query(collection(db, 'businessInvites'), where('businessId', '==', businessId));
+  const q = query(
+    collection(db, 'businessInvites'),
+    where('invitedByUid', '==', invitedByUid)
+  );
   return onSnapshot(
     q,
     (snap) => {
       const list = snap.docs
         .map((d) => mapInviteDoc(d.data()))
+        .filter((inv) => inv.businessId === businessId)
         .sort((a, b) => b.createdAt.localeCompare(a.createdAt));
       onInvites(list);
     },
@@ -974,7 +1081,7 @@ export async function createBusinessInFirestore(
     businessType: input.businessType.trim() || 'মুদি দোকান',
     ownerId: uid,
     ownerName,
-    ownerPhone: input.ownerPhone.trim() || '+8801610032562',
+    ownerPhone: input.ownerPhone.trim(),
     address: input.address.trim() || 'বাংলাদেশ',
     district: 'ঢাকা',
     upazila: 'মিরপুর',
@@ -1573,7 +1680,7 @@ export async function persistWorkspaceDeltaToFirestore(
     batch.set(doc(db, 'businesses', bId, 'auditLogs', a.logId), {
       logId: a.logId,
       actorUid: uid,
-      actorName: a.actorName,
+      actorName: a.actorName?.trim() || 'ব্যবসায়ী',
       action: a.action,
       entityType: a.entityType,
       entityId: a.entityId,

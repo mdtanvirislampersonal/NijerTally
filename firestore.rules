@@ -73,7 +73,7 @@ service cloud.firestore {
         && getMemberRole(businessId) in ['owner', 'admin', 'manager', 'accountant'];
     }
 
-    // --- Validation Blueprints (Pillar 2) ---
+    // --- Validation Blueprints (Pillar 2 & Pillar 5) ---
     function isValidUser(data, uid) {
       return data.keys().hasAll(['uid', 'fullName', 'preferredLanguage', 'accountStatus', 'createdAt', 'updatedAt'])
         && data.keys().hasOnly(['uid', 'fullName', 'phoneNumber', 'email', 'photoURL', 'primaryBusinessId', 'preferredLanguage', 'accountStatus', 'createdAt', 'updatedAt', 'lastLoginAt'])
@@ -81,12 +81,13 @@ service cloud.firestore {
         && data.fullName is string && data.fullName.size() >= 1 && data.fullName.size() <= 120
         && (!('phoneNumber' in data) || (data.phoneNumber is string && data.phoneNumber.size() <= 24))
         && (!('email' in data) || (data.email is string && data.email.size() <= 160))
-        && (!('photoURL' in data) || (data.photoURL is string && data.photoURL.size() <= 500))
-        && (!('primaryBusinessId' in data) || (data.primaryBusinessId is string && data.primaryBusinessId.size() <= 128))
+        && (!('photoURL' in data) || (data.photoURL is string && data.photoURL.size() <= 1000))
+        && (!('primaryBusinessId' in data) || data.primaryBusinessId == '' || isValidId(data.primaryBusinessId))
         && data.preferredLanguage in ['bn', 'en']
         && data.accountStatus == 'active'
         && data.createdAt is timestamp
-        && data.updatedAt is timestamp;
+        && data.updatedAt is timestamp
+        && (!('lastLoginAt' in data) || data.lastLoginAt is timestamp);
     }
 
     function isValidBusinessRef(data, businessId) {
@@ -104,7 +105,7 @@ service cloud.firestore {
         && data.keys().hasOnly(['pinEnabled', 'pinHash', 'biometricEnabled', 'updatedAt'])
         && data.pinEnabled is bool
         && data.biometricEnabled is bool
-        && (!('pinHash' in data) || (data.pinHash is string && data.pinHash.size() <= 128))
+        && (!('pinHash' in data) || (data.pinHash is string && data.pinHash.size() >= 1 && data.pinHash.size() <= 128))
         && data.updatedAt is timestamp;
     }
 
@@ -115,6 +116,8 @@ service cloud.firestore {
         && data.title is string && data.title.size() >= 1 && data.title.size() <= 140
         && data.body is string && data.body.size() >= 1 && data.body.size() <= 500
         && data.type in ['payment_reminder', 'low_stock', 'system', 'backup']
+        && (!('businessId' in data) || isValidId(data.businessId))
+        && (!('referenceId' in data) || isValidId(data.referenceId))
         && data.isRead is bool
         && data.createdAt is timestamp;
     }
@@ -124,20 +127,24 @@ service cloud.firestore {
         && data.keys().hasOnly(['businessId', 'businessName', 'businessType', 'ownerId', 'ownerName', 'ownerPhone', 'logoURL', 'address', 'district', 'upazila', 'currencyCode', 'currencySymbol', 'isActive', 'subscriptionPlan', 'subscriptionStatus', 'openingCashPaisa', 'currentCashPaisa', 'createdAt', 'updatedAt', 'archivedAt'])
         && data.businessId == businessId
         && data.businessName is string && data.businessName.size() >= 1 && data.businessName.size() <= 120
-        && data.ownerId is string && isValidId(data.ownerId)
+        && isValidId(data.ownerId)
         && data.ownerName is string && data.ownerName.size() >= 1 && data.ownerName.size() <= 120
         && (!('ownerPhone' in data) || (data.ownerPhone is string && data.ownerPhone.size() <= 24))
         && (!('businessType' in data) || (data.businessType is string && data.businessType.size() <= 60))
+        && (!('logoURL' in data) || (data.logoURL is string && data.logoURL.size() <= 1000))
         && (!('address' in data) || (data.address is string && data.address.size() <= 300))
+        && (!('district' in data) || (data.district is string && data.district.size() <= 80))
+        && (!('upazila' in data) || (data.upazila is string && data.upazila.size() <= 80))
         && data.currencyCode == 'BDT'
         && data.currencySymbol == '৳'
         && data.isActive is bool
         && data.subscriptionPlan in ['free', 'gold_trial', 'gold_monthly', 'gold_yearly']
         && data.subscriptionStatus in ['active', 'trialing', 'expired', 'cancelled']
-        && (!('openingCashPaisa' in data) || data.openingCashPaisa is int)
+        && (!('openingCashPaisa' in data) || (data.openingCashPaisa is int && data.openingCashPaisa >= 0))
         && (!('currentCashPaisa' in data) || data.currentCashPaisa is int)
         && data.createdAt is timestamp
-        && data.updatedAt is timestamp;
+        && data.updatedAt is timestamp
+        && (!('archivedAt' in data) || data.archivedAt is timestamp);
     }
 
     function isValidMember(data, uid) {
@@ -148,8 +155,13 @@ service cloud.firestore {
         && (!('email' in data) || (data.email is string && data.email.size() <= 160))
         && (!('phoneNumber' in data) || (data.phoneNumber is string && data.phoneNumber.size() <= 24))
         && data.role in ['owner', 'admin', 'manager', 'accountant', 'staff', 'viewer']
-        && (!('permissions' in data) || (data.permissions is list && data.permissions.size() <= 24))
+        && (!('permissions' in data) || (
+          data.permissions is list
+          && data.permissions.size() <= 24
+          && (data.permissions.size() == 0 || (data.permissions[0] is string && data.permissions[0].size() <= 64))
+        ))
         && data.memberStatus in ['active', 'invited', 'suspended']
+        && (!('invitedBy' in data) || isValidId(data.invitedBy))
         && (!('inviteId' in data) || isValidId(data.inviteId))
         && data.joinedAt is timestamp;
     }
@@ -165,7 +177,7 @@ service cloud.firestore {
         && (!('invitedPhone' in data) || (data.invitedPhone is string && data.invitedPhone.size() <= 24))
         && data.role in ['admin', 'manager', 'accountant', 'staff', 'viewer']
         && data.status in ['pending', 'accepted', 'revoked']
-        && data.invitedByUid is string && isValidId(data.invitedByUid)
+        && isValidId(data.invitedByUid)
         && data.invitedByName is string && data.invitedByName.size() >= 1 && data.invitedByName.size() <= 120
         && (!('acceptedByUid' in data) || isValidId(data.acceptedByUid))
         && data.createdAt is timestamp
@@ -178,12 +190,16 @@ service cloud.firestore {
         && data.customerId == customerId
         && data.name is string && data.name.size() >= 1 && data.name.size() <= 120
         && data.phoneNumber is string && data.phoneNumber.size() >= 3 && data.phoneNumber.size() <= 24
+        && (!('alternatePhone' in data) || (data.alternatePhone is string && data.alternatePhone.size() <= 24))
+        && (!('address' in data) || (data.address is string && data.address.size() <= 240))
+        && (!('customerType' in data) || data.customerType in ['retail', 'wholesale', 'regular'])
         && data.openingBalancePaisa is int
         && data.currentBalancePaisa is int
         && data.totalCreditPaisa is int
         && data.totalPaidPaisa is int
+        && (!('notes' in data) || (data.notes is string && data.notes.size() <= 500))
         && data.isActive is bool
-        && data.createdBy is string && data.createdBy.size() <= 128
+        && isValidId(data.createdBy)
         && data.createdAt is timestamp
         && data.updatedAt is timestamp;
     }
@@ -194,12 +210,15 @@ service cloud.firestore {
         && data.supplierId == supplierId
         && data.name is string && data.name.size() >= 1 && data.name.size() <= 120
         && data.phoneNumber is string && data.phoneNumber.size() >= 3 && data.phoneNumber.size() <= 24
+        && (!('companyName' in data) || (data.companyName is string && data.companyName.size() <= 120))
+        && (!('address' in data) || (data.address is string && data.address.size() <= 240))
         && data.openingBalancePaisa is int
         && data.currentBalancePaisa is int
         && data.totalPurchasePaisa is int
         && data.totalPaidPaisa is int
+        && (!('notes' in data) || (data.notes is string && data.notes.size() <= 500))
         && data.isActive is bool
-        && data.createdBy is string && data.createdBy.size() <= 128
+        && isValidId(data.createdBy)
         && data.createdAt is timestamp
         && data.updatedAt is timestamp;
     }
@@ -209,15 +228,19 @@ service cloud.firestore {
         && data.keys().hasOnly(['productId', 'productName', 'productCode', 'barcode', 'categoryId', 'unit', 'purchasePricePaisa', 'sellingPricePaisa', 'currentStock', 'minimumStock', 'stockValuePaisa', 'description', 'imageURL', 'isActive', 'createdBy', 'createdAt', 'updatedAt'])
         && data.productId == productId
         && data.productName is string && data.productName.size() >= 1 && data.productName.size() <= 140
+        && (!('productCode' in data) || (data.productCode is string && data.productCode.size() <= 64))
+        && (!('barcode' in data) || (data.barcode is string && data.barcode.size() <= 64))
+        && (!('categoryId' in data) || (data.categoryId is string && data.categoryId.size() <= 64))
         && data.unit in ['Piece', 'KG', 'Gram', 'Liter', 'Milliliter', 'Dozen', 'Box', 'Packet', 'Meter']
         && data.purchasePricePaisa is int && data.purchasePricePaisa >= 0
         && data.sellingPricePaisa is int && data.sellingPricePaisa >= 0
         && data.currentStock is number && data.currentStock >= 0
         && data.minimumStock is number && data.minimumStock >= 0
-        && data.stockValuePaisa is int
-        && (!('imageURL' in data) || (data.imageURL is string && data.imageURL.size() <= 500))
+        && data.stockValuePaisa is int && data.stockValuePaisa >= 0
+        && (!('description' in data) || (data.description is string && data.description.size() <= 500))
+        && (!('imageURL' in data) || (data.imageURL is string && data.imageURL.size() <= 1000))
         && data.isActive is bool
-        && data.createdBy is string && data.createdBy.size() <= 128
+        && isValidId(data.createdBy)
         && data.createdAt is timestamp
         && data.updatedAt is timestamp;
     }
@@ -227,12 +250,15 @@ service cloud.firestore {
         && data.keys().hasOnly(['movementId', 'movementType', 'quantity', 'previousStock', 'newStock', 'unitCostPaisa', 'referenceType', 'referenceId', 'note', 'createdBy', 'createdAt'])
         && data.movementId == movementId
         && data.movementType in ['stock_in', 'stock_out', 'sale', 'purchase', 'adjustment', 'return']
-        && data.quantity is number
-        && data.previousStock is number
-        && data.newStock is number
-        && data.unitCostPaisa is int
-        && data.createdBy == request.auth.uid
-        && data.createdAt == request.time;
+        && data.quantity is number && data.quantity >= 0
+        && data.previousStock is number && data.previousStock >= 0
+        && data.newStock is number && data.newStock >= 0
+        && data.unitCostPaisa is int && data.unitCostPaisa >= 0
+        && (!('referenceType' in data) || (data.referenceType is string && data.referenceType.size() <= 40))
+        && (!('referenceId' in data) || isValidId(data.referenceId))
+        && (!('note' in data) || (data.note is string && data.note.size() <= 300))
+        && isValidId(data.createdBy)
+        && data.createdAt is timestamp;
     }
 
     function isValidSale(data, saleId) {
@@ -240,6 +266,9 @@ service cloud.firestore {
         && data.keys().hasOnly(['saleId', 'invoiceNumber', 'customerId', 'customerName', 'saleDate', 'subtotalPaisa', 'discountPaisa', 'taxPaisa', 'totalAmountPaisa', 'paidAmountPaisa', 'dueAmountPaisa', 'paymentStatus', 'paymentMethod', 'note', 'idempotencyKey', 'createdBy', 'createdAt', 'updatedAt', 'isReversed'])
         && data.saleId == saleId
         && data.invoiceNumber is string && data.invoiceNumber.size() >= 1 && data.invoiceNumber.size() <= 64
+        && (!('customerId' in data) || isValidId(data.customerId))
+        && (!('customerName' in data) || (data.customerName is string && data.customerName.size() <= 120))
+        && data.saleDate is string && data.saleDate.size() >= 1 && data.saleDate.size() <= 64
         && data.subtotalPaisa is int && data.subtotalPaisa >= 0
         && data.discountPaisa is int && data.discountPaisa >= 0
         && data.taxPaisa is int && data.taxPaisa >= 0
@@ -249,10 +278,25 @@ service cloud.firestore {
         && data.totalAmountPaisa == data.paidAmountPaisa + data.dueAmountPaisa
         && data.paymentStatus in ['paid', 'partial', 'unpaid']
         && data.paymentMethod in ['cash', 'bkash', 'nagad', 'bank', 'credit']
+        && (!('note' in data) || (data.note is string && data.note.size() <= 400))
+        && (!('idempotencyKey' in data) || (data.idempotencyKey is string && data.idempotencyKey.size() <= 128))
         && data.isReversed is bool
-        && data.createdBy is string && data.createdBy.size() <= 128
+        && isValidId(data.createdBy)
         && data.createdAt is timestamp
         && data.updatedAt is timestamp;
+    }
+
+    function isValidSaleItem(data) {
+      return data.keys().hasAll(['productId', 'productName', 'quantity', 'unit', 'unitPricePaisa', 'purchaseCostPaisa', 'totalPaisa'])
+        && data.keys().hasOnly(['productId', 'productName', 'quantity', 'unit', 'unitPricePaisa', 'purchaseCostPaisa', 'discountPaisa', 'totalPaisa'])
+        && isValidId(data.productId)
+        && data.productName is string && data.productName.size() >= 1 && data.productName.size() <= 140
+        && data.quantity is number && data.quantity > 0
+        && data.unit is string && data.unit.size() >= 1 && data.unit.size() <= 32
+        && data.unitPricePaisa is int && data.unitPricePaisa >= 0
+        && data.purchaseCostPaisa is int && data.purchaseCostPaisa >= 0
+        && (!('discountPaisa' in data) || (data.discountPaisa is int && data.discountPaisa >= 0))
+        && data.totalPaisa is int && data.totalPaisa >= 0;
     }
 
     function isValidPurchase(data, purchaseId) {
@@ -260,6 +304,9 @@ service cloud.firestore {
         && data.keys().hasOnly(['purchaseId', 'invoiceNumber', 'supplierId', 'supplierName', 'purchaseDate', 'subtotalPaisa', 'discountPaisa', 'totalAmountPaisa', 'paidAmountPaisa', 'dueAmountPaisa', 'paymentStatus', 'paymentMethod', 'note', 'idempotencyKey', 'createdBy', 'createdAt', 'updatedAt', 'isReversed'])
         && data.purchaseId == purchaseId
         && data.invoiceNumber is string && data.invoiceNumber.size() >= 1 && data.invoiceNumber.size() <= 64
+        && (!('supplierId' in data) || isValidId(data.supplierId))
+        && (!('supplierName' in data) || (data.supplierName is string && data.supplierName.size() <= 120))
+        && data.purchaseDate is string && data.purchaseDate.size() >= 1 && data.purchaseDate.size() <= 64
         && data.subtotalPaisa is int && data.subtotalPaisa >= 0
         && data.discountPaisa is int && data.discountPaisa >= 0
         && data.totalAmountPaisa is int && data.totalAmountPaisa >= 0
@@ -268,10 +315,23 @@ service cloud.firestore {
         && data.totalAmountPaisa == data.paidAmountPaisa + data.dueAmountPaisa
         && data.paymentStatus in ['paid', 'partial', 'unpaid']
         && data.paymentMethod in ['cash', 'bkash', 'nagad', 'bank', 'credit']
+        && (!('note' in data) || (data.note is string && data.note.size() <= 400))
+        && (!('idempotencyKey' in data) || (data.idempotencyKey is string && data.idempotencyKey.size() <= 128))
         && data.isReversed is bool
-        && data.createdBy is string && data.createdBy.size() <= 128
+        && isValidId(data.createdBy)
         && data.createdAt is timestamp
         && data.updatedAt is timestamp;
+    }
+
+    function isValidPurchaseItem(data) {
+      return data.keys().hasAll(['productId', 'productName', 'quantity', 'unit', 'unitCostPaisa', 'totalPaisa'])
+        && data.keys().hasOnly(['productId', 'productName', 'quantity', 'unit', 'unitCostPaisa', 'totalPaisa'])
+        && isValidId(data.productId)
+        && data.productName is string && data.productName.size() >= 1 && data.productName.size() <= 140
+        && data.quantity is number && data.quantity > 0
+        && data.unit is string && data.unit.size() >= 1 && data.unit.size() <= 32
+        && data.unitCostPaisa is int && data.unitCostPaisa >= 0
+        && data.totalPaisa is int && data.totalPaisa >= 0;
     }
 
     function isValidLedgerEntry(data, entryId) {
@@ -279,15 +339,21 @@ service cloud.firestore {
         && data.keys().hasOnly(['entryId', 'partyType', 'partyId', 'partyName', 'transactionType', 'referenceType', 'referenceId', 'debitPaisa', 'creditPaisa', 'balanceEffectPaisa', 'description', 'transactionDate', 'idempotencyKey', 'createdBy', 'createdAt', 'isReversed', 'reversalOfEntryId'])
         && data.entryId == entryId
         && data.partyType in ['customer', 'supplier']
-        && data.partyId is string && isValidId(data.partyId)
+        && isValidId(data.partyId)
         && data.partyName is string && data.partyName.size() >= 1 && data.partyName.size() <= 120
         && data.transactionType in ['credit_sale', 'customer_payment', 'sales_return', 'credit_purchase', 'supplier_payment', 'purchase_return', 'reversal']
+        && (!('referenceType' in data) || (data.referenceType is string && data.referenceType.size() <= 40))
+        && (!('referenceId' in data) || isValidId(data.referenceId))
         && data.debitPaisa is int && data.debitPaisa >= 0
         && data.creditPaisa is int && data.creditPaisa >= 0
         && data.balanceEffectPaisa is int
+        && (!('description' in data) || (data.description is string && data.description.size() <= 300))
+        && data.transactionDate is string && data.transactionDate.size() >= 1 && data.transactionDate.size() <= 64
+        && (!('idempotencyKey' in data) || (data.idempotencyKey is string && data.idempotencyKey.size() <= 128))
         && data.isReversed is bool
-        && data.createdBy == request.auth.uid
-        && data.createdAt == request.time;
+        && (!('reversalOfEntryId' in data) || isValidId(data.reversalOfEntryId))
+        && isValidId(data.createdBy)
+        && data.createdAt is timestamp;
     }
 
     function isValidCashTransaction(data, transactionId) {
@@ -299,8 +365,13 @@ service cloud.firestore {
         && data.amountPaisa is int && data.amountPaisa > 0
         && data.direction in ['in', 'out']
         && data.paymentMethod in ['cash', 'bkash', 'nagad', 'bank']
+        && (!('referenceType' in data) || (data.referenceType is string && data.referenceType.size() <= 40))
+        && (!('referenceId' in data) || isValidId(data.referenceId))
+        && (!('description' in data) || (data.description is string && data.description.size() <= 300))
+        && data.transactionDate is string && data.transactionDate.size() >= 1 && data.transactionDate.size() <= 64
+        && (!('idempotencyKey' in data) || (data.idempotencyKey is string && data.idempotencyKey.size() <= 128))
         && data.isReversed is bool
-        && data.createdBy is string && data.createdBy.size() <= 128
+        && isValidId(data.createdBy)
         && data.createdAt is timestamp;
     }
 
@@ -313,8 +384,10 @@ service cloud.firestore {
         && data.title is string && data.title.size() >= 1 && data.title.size() <= 140
         && data.amountPaisa is int && data.amountPaisa > 0
         && data.paymentMethod in ['cash', 'bkash', 'nagad', 'bank']
+        && data.expenseDate is string && data.expenseDate.size() >= 1 && data.expenseDate.size() <= 64
+        && (!('description' in data) || (data.description is string && data.description.size() <= 400))
         && data.isReversed is bool
-        && data.createdBy is string && data.createdBy.size() <= 128
+        && isValidId(data.createdBy)
         && data.createdAt is timestamp
         && data.updatedAt is timestamp;
     }
@@ -325,8 +398,9 @@ service cloud.firestore {
         && data.noteId == noteId
         && data.title is string && data.title.size() >= 1 && data.title.size() <= 140
         && data.content is string && data.content.size() >= 1 && data.content.size() <= 2000
+        && (!('category' in data) || (data.category is string && data.category.size() <= 40))
         && data.isPinned is bool
-        && data.createdBy is string && data.createdBy.size() <= 128
+        && isValidId(data.createdBy)
         && data.createdAt is timestamp
         && data.updatedAt is timestamp;
     }
@@ -337,25 +411,79 @@ service cloud.firestore {
         && data.reminderId == reminderId
         && data.title is string && data.title.size() >= 1 && data.title.size() <= 140
         && data.message is string && data.message.size() >= 1 && data.message.size() <= 500
-        && (!('targetCustomerIds' in data) || (data.targetCustomerIds is list && data.targetCustomerIds.size() <= 50))
+        && (!('targetCustomerIds' in data) || (
+          data.targetCustomerIds is list
+          && data.targetCustomerIds.size() <= 50
+          && (data.targetCustomerIds.size() == 0 || isValidId(data.targetCustomerIds[0]))
+        ))
         && data.totalRecipients is int && data.totalRecipients >= 0
         && data.sentCount is int && data.sentCount >= 0
         && data.failedCount is int && data.failedCount >= 0
         && data.status in ['draft', 'scheduled', 'sent', 'cancelled']
-        && data.createdBy is string && data.createdBy.size() <= 128
+        && (!('scheduledAt' in data) || (data.scheduledAt is string && data.scheduledAt.size() <= 64) || data.scheduledAt is timestamp)
+        && (!('sentAt' in data) || (data.sentAt is string && data.sentAt.size() <= 64) || data.sentAt is timestamp)
+        && isValidId(data.createdBy)
         && data.createdAt is timestamp;
+    }
+
+    function isValidDailySummary(data, date) {
+      return data.keys().hasAll(['date', 'totalSalesPaisa', 'totalPurchasesPaisa', 'totalExpensePaisa', 'cashInPaisa', 'cashOutPaisa', 'closingCashPaisa', 'generatedAt'])
+        && data.keys().hasOnly(['date', 'totalSalesPaisa', 'totalPurchasesPaisa', 'totalExpensePaisa', 'totalReceivedPaisa', 'totalPaidPaisa', 'cashInPaisa', 'cashOutPaisa', 'openingCashPaisa', 'closingCashPaisa', 'totalReceivablePaisa', 'totalPayablePaisa', 'grossProfitPaisa', 'netProfitPaisa', 'generatedAt'])
+        && data.date == date
+        && date.matches('^[0-9]{8}$')
+        && data.totalSalesPaisa is int
+        && data.totalPurchasesPaisa is int
+        && data.totalExpensePaisa is int
+        && (!('totalReceivedPaisa' in data) || data.totalReceivedPaisa is int)
+        && (!('totalPaidPaisa' in data) || data.totalPaidPaisa is int)
+        && data.cashInPaisa is int
+        && data.cashOutPaisa is int
+        && (!('openingCashPaisa' in data) || data.openingCashPaisa is int)
+        && data.closingCashPaisa is int
+        && (!('totalReceivablePaisa' in data) || data.totalReceivablePaisa is int)
+        && (!('totalPayablePaisa' in data) || data.totalPayablePaisa is int)
+        && (!('grossProfitPaisa' in data) || data.grossProfitPaisa is int)
+        && (!('netProfitPaisa' in data) || data.netProfitPaisa is int)
+        && data.generatedAt is timestamp;
     }
 
     function isValidAuditLog(data, logId) {
       return data.keys().hasAll(['logId', 'actorUid', 'actorName', 'action', 'entityType', 'entityId', 'timestamp'])
         && data.keys().hasOnly(['logId', 'actorUid', 'actorName', 'action', 'entityType', 'entityId', 'oldValues', 'newValues', 'timestamp', 'deviceInfo'])
         && data.logId == logId
-        && data.actorUid == request.auth.uid
+        && isValidId(data.actorUid)
         && data.actorName is string && data.actorName.size() >= 1 && data.actorName.size() <= 120
         && data.action is string && data.action.size() >= 1 && data.action.size() <= 64
         && data.entityType is string && data.entityType.size() >= 1 && data.entityType.size() <= 64
         && data.entityId is string && data.entityId.size() >= 1 && data.entityId.size() <= 128
-        && data.timestamp == request.time;
+        && (!('oldValues' in data) || data.oldValues is map)
+        && (!('newValues' in data) || data.newValues is map)
+        && (!('deviceInfo' in data) || (data.deviceInfo is string && data.deviceInfo.size() <= 200))
+        && data.timestamp is timestamp;
+    }
+
+    function isValidBackup(data, backupId) {
+      return data.keys().hasAll(['backupId', 'businessId', 'backupType', 'recordCount', 'createdBy', 'createdAt'])
+        && data.keys().hasOnly(['backupId', 'businessId', 'backupType', 'recordCount', 'createdBy', 'createdAt'])
+        && data.backupId == backupId
+        && isValidId(data.businessId)
+        && data.backupType in ['manual', 'automatic']
+        && data.recordCount is int && data.recordCount >= 0
+        && isValidId(data.createdBy)
+        && data.createdAt is timestamp;
+    }
+
+    function isValidSubscription(data) {
+      return data.keys().hasAll(['planId', 'status', 'updatedAt'])
+        && data.keys().hasOnly(['planId', 'planName', 'status', 'startedAt', 'expiresAt', 'trialDays', 'autoRenew', 'updatedAt'])
+        && data.planId in ['free', 'gold_trial', 'gold_monthly', 'gold_yearly']
+        && (!('planName' in data) || (data.planName is string && data.planName.size() >= 1 && data.planName.size() <= 64))
+        && data.status in ['active', 'trialing', 'expired', 'cancelled']
+        && (!('startedAt' in data) || data.startedAt is timestamp || (data.startedAt is string && data.startedAt.size() <= 64))
+        && (!('expiresAt' in data) || data.expiresAt is timestamp || (data.expiresAt is string && data.expiresAt.size() <= 64))
+        && (!('trialDays' in data) || (data.trialDays is int && data.trialDays >= 0))
+        && (!('autoRenew' in data) || data.autoRenew is bool)
+        && data.updatedAt is timestamp;
     }
 
     function isValidBusinessSettings(data) {
@@ -366,6 +494,8 @@ service cloud.firestore {
         && data.voiceNotificationEnabled is bool
         && data.currencyCode == 'BDT'
         && data.currencySymbol == '৳'
+        && (!('dateFormat' in data) || (data.dateFormat is string && data.dateFormat.size() <= 32))
+        && (!('timezone' in data) || (data.timezone is string && data.timezone.size() <= 64))
         && data.lowStockAlertEnabled is bool
         && data.autoBackupEnabled is bool
         && data.updatedAt is timestamp;
@@ -417,6 +547,7 @@ service cloud.firestore {
         allow update: if isValidId(uid) && isValidId(notificationId)
           && isOwner(uid)
           && isValidUserNotification(incoming(), notificationId)
+          && incoming().notificationId == existing().notificationId
           && incoming().createdAt == existing().createdAt
           && incoming().diff(existing()).affectedKeys().hasOnly(['isRead']);
         allow delete: if false;
@@ -435,26 +566,27 @@ service cloud.firestore {
       }
     }
 
-    // 1b. Business Invitations (Email-based Admin & Staff onboarding)
+    // 1b. Business Invitations (Email-based Admin & Staff onboarding — zero get() in allow list!)
     match /businessInvites/{inviteId} {
       allow get: if isValidId(inviteId)
         && isVerifiedUser()
         && (
           ('email' in request.auth.token && request.auth.token.email is string && existing().invitedEmail == request.auth.token.email.lower()) ||
+          existing().invitedByUid == request.auth.uid ||
           isBusinessAdmin(existing().businessId)
         );
       allow list: if isVerifiedUser()
         && (
           ('email' in request.auth.token && request.auth.token.email is string && resource.data.invitedEmail == request.auth.token.email.lower()) ||
-          isBusinessAdmin(resource.data.businessId)
+          resource.data.invitedByUid == request.auth.uid
         );
       allow create: if isValidId(inviteId)
         && isVerifiedUser()
         && isValidBusinessInvite(incoming(), inviteId)
-        && isBusinessAdmin(incoming().businessId)
         && incoming().invitedByUid == request.auth.uid
         && incoming().status == 'pending'
-        && incoming().createdAt == request.time;
+        && incoming().createdAt == request.time
+        && isBusinessAdmin(incoming().businessId);
       allow update: if isValidId(inviteId)
         && isVerifiedUser()
         && isValidBusinessInvite(incoming(), inviteId)
@@ -464,19 +596,18 @@ service cloud.firestore {
         && incoming().role == existing().role
         && incoming().invitedByUid == existing().invitedByUid
         && incoming().createdAt == existing().createdAt
+        && existing().status == 'pending'
         && (
-          (existing().status == 'pending'
-            && 'email' in request.auth.token
+          ('email' in request.auth.token
             && request.auth.token.email is string
             && request.auth.token.email.lower() == existing().invitedEmail
             && incoming().status == 'accepted'
             && incoming().acceptedByUid == request.auth.uid
             && incoming().acceptedAt == request.time
             && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'acceptedByUid', 'acceptedAt'])) ||
-          (isBusinessAdmin(existing().businessId)
-            && existing().status == 'pending'
-            && incoming().status == 'revoked'
-            && incoming().diff(existing()).affectedKeys().hasOnly(['status']))
+          (incoming().status == 'revoked'
+            && incoming().diff(existing()).affectedKeys().hasOnly(['status'])
+            && isBusinessAdmin(existing().businessId))
         );
       allow delete: if false;
     }
@@ -493,14 +624,22 @@ service cloud.firestore {
         && incoming().updatedAt == request.time
         && existsAfter(memberPath(businessId, request.auth.uid));
       allow update: if isValidId(businessId)
+        && isVerifiedUser()
         && isValidBusiness(incoming(), businessId)
         && incoming().businessId == existing().businessId
         && incoming().createdAt == existing().createdAt
         && incoming().updatedAt == request.time
         && (
-          (isBusinessOwner(businessId) && incoming().diff(existing()).affectedKeys().hasOnly(['businessName', 'businessType', 'ownerPhone', 'logoURL', 'address', 'district', 'upazila', 'isActive', 'archivedAt', 'currentCashPaisa', 'openingCashPaisa', 'updatedAt'])) ||
-          (isBusinessAdmin(businessId) && incoming().ownerId == existing().ownerId && incoming().isActive == existing().isActive && incoming().diff(existing()).affectedKeys().hasOnly(['businessName', 'businessType', 'ownerPhone', 'logoURL', 'address', 'district', 'upazila', 'currentCashPaisa', 'openingCashPaisa', 'updatedAt'])) ||
-          (canWriteOperations(businessId) && incoming().ownerId == existing().ownerId && incoming().isActive == existing().isActive && incoming().diff(existing()).affectedKeys().hasOnly(['currentCashPaisa', 'updatedAt']))
+          (incoming().diff(existing()).affectedKeys().hasOnly(['businessName', 'businessType', 'ownerPhone', 'logoURL', 'address', 'district', 'upazila', 'isActive', 'archivedAt', 'currentCashPaisa', 'openingCashPaisa', 'updatedAt'])
+            && isBusinessOwner(businessId)) ||
+          (incoming().ownerId == existing().ownerId
+            && incoming().isActive == existing().isActive
+            && incoming().diff(existing()).affectedKeys().hasOnly(['businessName', 'businessType', 'ownerPhone', 'logoURL', 'address', 'district', 'upazila', 'currentCashPaisa', 'openingCashPaisa', 'updatedAt'])
+            && isBusinessAdmin(businessId)) ||
+          (incoming().ownerId == existing().ownerId
+            && incoming().isActive == existing().isActive
+            && incoming().diff(existing()).affectedKeys().hasOnly(['currentCashPaisa', 'updatedAt'])
+            && canWriteOperations(businessId))
         );
       allow delete: if false;
 
@@ -515,7 +654,7 @@ service cloud.firestore {
           && incoming().joinedAt == request.time
           && (
             (uid == request.auth.uid && incoming().role == 'owner' && getAfter(businessPath(businessId)).data.ownerId == request.auth.uid) ||
-            (isBusinessAdmin(businessId) && incoming().role != 'owner') ||
+            (incoming().role != 'owner' && isBusinessAdmin(businessId)) ||
             (uid == request.auth.uid
               && incoming().role != 'owner'
               && incoming().memberStatus == 'active'
@@ -531,13 +670,15 @@ service cloud.firestore {
               && getAfter(invitePath(incoming().inviteId)).data.status == 'accepted')
           );
         allow update: if isValidId(businessId) && isValidId(uid)
+          && isVerifiedUser()
           && isValidMember(incoming(), uid)
           && incoming().uid == existing().uid
           && incoming().joinedAt == existing().joinedAt
           && existing().role != 'owner'
+          && incoming().diff(existing()).affectedKeys().hasOnly(['role', 'permissions', 'memberStatus'])
           && (
-            (isBusinessOwner(businessId) && incoming().diff(existing()).affectedKeys().hasOnly(['role', 'permissions', 'memberStatus'])) ||
-            (isBusinessAdmin(businessId) && incoming().role != 'owner' && incoming().diff(existing()).affectedKeys().hasOnly(['role', 'permissions', 'memberStatus']))
+            isBusinessOwner(businessId) ||
+            (incoming().role != 'owner' && isBusinessAdmin(businessId))
           );
         allow delete: if false;
       }
@@ -547,19 +688,21 @@ service cloud.firestore {
         allow get: if isValidId(businessId) && isValidId(customerId) && isBusinessMember(businessId);
         allow list: if isValidId(businessId) && isBusinessMember(businessId);
         allow create: if isValidId(businessId) && isValidId(customerId)
-          && canWriteOperations(businessId)
+          && isVerifiedUser()
           && isValidCustomer(incoming(), customerId)
           && incoming().createdBy == request.auth.uid
           && incoming().createdAt == request.time
-          && incoming().updatedAt == request.time;
+          && incoming().updatedAt == request.time
+          && canWriteOperations(businessId);
         allow update: if isValidId(businessId) && isValidId(customerId)
-          && canWriteOperations(businessId)
+          && isVerifiedUser()
           && isValidCustomer(incoming(), customerId)
           && incoming().customerId == existing().customerId
           && incoming().createdBy == existing().createdBy
           && incoming().createdAt == existing().createdAt
           && incoming().updatedAt == request.time
-          && incoming().diff(existing()).affectedKeys().hasOnly(['name', 'phoneNumber', 'alternatePhone', 'address', 'customerType', 'currentBalancePaisa', 'totalCreditPaisa', 'totalPaidPaisa', 'notes', 'isActive', 'updatedAt']);
+          && incoming().diff(existing()).affectedKeys().hasOnly(['name', 'phoneNumber', 'alternatePhone', 'address', 'customerType', 'currentBalancePaisa', 'totalCreditPaisa', 'totalPaidPaisa', 'notes', 'isActive', 'updatedAt'])
+          && canWriteOperations(businessId);
         allow delete: if false;
       }
 
@@ -568,19 +711,21 @@ service cloud.firestore {
         allow get: if isValidId(businessId) && isValidId(supplierId) && isBusinessMember(businessId);
         allow list: if isValidId(businessId) && isBusinessMember(businessId);
         allow create: if isValidId(businessId) && isValidId(supplierId)
-          && canWriteOperations(businessId)
+          && isVerifiedUser()
           && isValidSupplier(incoming(), supplierId)
           && incoming().createdBy == request.auth.uid
           && incoming().createdAt == request.time
-          && incoming().updatedAt == request.time;
+          && incoming().updatedAt == request.time
+          && canWriteOperations(businessId);
         allow update: if isValidId(businessId) && isValidId(supplierId)
-          && canWriteOperations(businessId)
+          && isVerifiedUser()
           && isValidSupplier(incoming(), supplierId)
           && incoming().supplierId == existing().supplierId
           && incoming().createdBy == existing().createdBy
           && incoming().createdAt == existing().createdAt
           && incoming().updatedAt == request.time
-          && incoming().diff(existing()).affectedKeys().hasOnly(['name', 'phoneNumber', 'companyName', 'address', 'currentBalancePaisa', 'totalPurchasePaisa', 'totalPaidPaisa', 'notes', 'isActive', 'updatedAt']);
+          && incoming().diff(existing()).affectedKeys().hasOnly(['name', 'phoneNumber', 'companyName', 'address', 'currentBalancePaisa', 'totalPurchasePaisa', 'totalPaidPaisa', 'notes', 'isActive', 'updatedAt'])
+          && canWriteOperations(businessId);
         allow delete: if false;
       }
 
@@ -589,27 +734,32 @@ service cloud.firestore {
         allow get: if isValidId(businessId) && isValidId(productId) && isBusinessMember(businessId);
         allow list: if isValidId(businessId) && isBusinessMember(businessId);
         allow create: if isValidId(businessId) && isValidId(productId)
-          && canWriteOperations(businessId)
+          && isVerifiedUser()
           && isValidProduct(incoming(), productId)
           && incoming().createdBy == request.auth.uid
           && incoming().createdAt == request.time
-          && incoming().updatedAt == request.time;
+          && incoming().updatedAt == request.time
+          && canWriteOperations(businessId);
         allow update: if isValidId(businessId) && isValidId(productId)
-          && canWriteOperations(businessId)
+          && isVerifiedUser()
           && isValidProduct(incoming(), productId)
           && incoming().productId == existing().productId
           && incoming().createdBy == existing().createdBy
           && incoming().createdAt == existing().createdAt
           && incoming().updatedAt == request.time
-          && incoming().diff(existing()).affectedKeys().hasOnly(['productName', 'productCode', 'barcode', 'categoryId', 'unit', 'purchasePricePaisa', 'sellingPricePaisa', 'currentStock', 'minimumStock', 'stockValuePaisa', 'description', 'imageURL', 'isActive', 'updatedAt']);
+          && incoming().diff(existing()).affectedKeys().hasOnly(['productName', 'productCode', 'barcode', 'categoryId', 'unit', 'purchasePricePaisa', 'sellingPricePaisa', 'currentStock', 'minimumStock', 'stockValuePaisa', 'description', 'imageURL', 'isActive', 'updatedAt'])
+          && canWriteOperations(businessId);
         allow delete: if false;
 
         match /stockMovements/{movementId} {
           allow get: if isValidId(businessId) && isValidId(productId) && isValidId(movementId) && isBusinessMember(businessId);
           allow list: if isValidId(businessId) && isValidId(productId) && isBusinessMember(businessId);
           allow create: if isValidId(businessId) && isValidId(productId) && isValidId(movementId)
-            && canWriteOperations(businessId)
-            && isValidStockMovement(incoming(), movementId);
+            && isVerifiedUser()
+            && isValidStockMovement(incoming(), movementId)
+            && incoming().createdBy == request.auth.uid
+            && incoming().createdAt == request.time
+            && canWriteOperations(businessId);
           allow update, delete: if false;
         }
       }
@@ -619,13 +769,14 @@ service cloud.firestore {
         allow get: if isValidId(businessId) && isValidId(saleId) && isBusinessMember(businessId);
         allow list: if isValidId(businessId) && isBusinessMember(businessId);
         allow create: if isValidId(businessId) && isValidId(saleId)
-          && canWriteOperations(businessId)
+          && isVerifiedUser()
           && isValidSale(incoming(), saleId)
           && incoming().createdBy == request.auth.uid
           && incoming().createdAt == request.time
-          && incoming().updatedAt == request.time;
+          && incoming().updatedAt == request.time
+          && canWriteOperations(businessId);
         allow update: if isValidId(businessId) && isValidId(saleId)
-          && canWriteAccounting(businessId)
+          && isVerifiedUser()
           && isValidSale(incoming(), saleId)
           && existing().isReversed == false
           && incoming().isReversed == true
@@ -633,20 +784,17 @@ service cloud.firestore {
           && incoming().createdBy == existing().createdBy
           && incoming().createdAt == existing().createdAt
           && incoming().updatedAt == request.time
-          && incoming().diff(existing()).affectedKeys().hasOnly(['isReversed', 'updatedAt']);
+          && incoming().diff(existing()).affectedKeys().hasOnly(['isReversed', 'updatedAt'])
+          && canWriteAccounting(businessId);
         allow delete: if false;
 
         match /items/{itemId} {
           allow get: if isValidId(businessId) && isValidId(saleId) && isValidId(itemId) && isBusinessMember(businessId);
           allow list: if isValidId(businessId) && isValidId(saleId) && isBusinessMember(businessId);
           allow create: if isValidId(businessId) && isValidId(saleId) && isValidId(itemId)
-            && canWriteOperations(businessId)
-            && incoming().keys().hasAll(['productId', 'productName', 'quantity', 'unit', 'unitPricePaisa', 'purchaseCostPaisa', 'totalPaisa'])
-            && incoming().productName is string && incoming().productName.size() <= 140
-            && incoming().quantity is number && incoming().quantity > 0
-            && incoming().unitPricePaisa is int && incoming().unitPricePaisa >= 0
-            && incoming().purchaseCostPaisa is int && incoming().purchaseCostPaisa >= 0
-            && incoming().totalPaisa is int && incoming().totalPaisa >= 0;
+            && isVerifiedUser()
+            && isValidSaleItem(incoming())
+            && canWriteOperations(businessId);
           allow update, delete: if false;
         }
       }
@@ -656,13 +804,14 @@ service cloud.firestore {
         allow get: if isValidId(businessId) && isValidId(purchaseId) && isBusinessMember(businessId);
         allow list: if isValidId(businessId) && isBusinessMember(businessId);
         allow create: if isValidId(businessId) && isValidId(purchaseId)
-          && canWriteOperations(businessId)
+          && isVerifiedUser()
           && isValidPurchase(incoming(), purchaseId)
           && incoming().createdBy == request.auth.uid
           && incoming().createdAt == request.time
-          && incoming().updatedAt == request.time;
+          && incoming().updatedAt == request.time
+          && canWriteOperations(businessId);
         allow update: if isValidId(businessId) && isValidId(purchaseId)
-          && canWriteAccounting(businessId)
+          && isVerifiedUser()
           && isValidPurchase(incoming(), purchaseId)
           && existing().isReversed == false
           && incoming().isReversed == true
@@ -670,19 +819,17 @@ service cloud.firestore {
           && incoming().createdBy == existing().createdBy
           && incoming().createdAt == existing().createdAt
           && incoming().updatedAt == request.time
-          && incoming().diff(existing()).affectedKeys().hasOnly(['isReversed', 'updatedAt']);
+          && incoming().diff(existing()).affectedKeys().hasOnly(['isReversed', 'updatedAt'])
+          && canWriteAccounting(businessId);
         allow delete: if false;
 
         match /items/{itemId} {
           allow get: if isValidId(businessId) && isValidId(purchaseId) && isValidId(itemId) && isBusinessMember(businessId);
           allow list: if isValidId(businessId) && isValidId(purchaseId) && isBusinessMember(businessId);
           allow create: if isValidId(businessId) && isValidId(purchaseId) && isValidId(itemId)
-            && canWriteOperations(businessId)
-            && incoming().keys().hasAll(['productId', 'productName', 'quantity', 'unit', 'unitCostPaisa', 'totalPaisa'])
-            && incoming().productName is string && incoming().productName.size() <= 140
-            && incoming().quantity is number && incoming().quantity > 0
-            && incoming().unitCostPaisa is int && incoming().unitCostPaisa >= 0
-            && incoming().totalPaisa is int && incoming().totalPaisa >= 0;
+            && isVerifiedUser()
+            && isValidPurchaseItem(incoming())
+            && canWriteOperations(businessId);
           allow update, delete: if false;
         }
       }
@@ -692,13 +839,21 @@ service cloud.firestore {
         allow get: if isValidId(businessId) && isValidId(entryId) && isBusinessMember(businessId);
         allow list: if isValidId(businessId) && isBusinessMember(businessId);
         allow create: if isValidId(businessId) && isValidId(entryId)
-          && canWriteOperations(businessId)
-          && isValidLedgerEntry(incoming(), entryId);
+          && isVerifiedUser()
+          && isValidLedgerEntry(incoming(), entryId)
+          && incoming().createdBy == request.auth.uid
+          && incoming().createdAt == request.time
+          && canWriteOperations(businessId);
         allow update: if isValidId(businessId) && isValidId(entryId)
-          && canWriteAccounting(businessId)
+          && isVerifiedUser()
+          && isValidLedgerEntry(incoming(), entryId)
           && existing().isReversed == false
           && incoming().isReversed == true
-          && incoming().diff(existing()).affectedKeys().hasOnly(['isReversed']);
+          && incoming().entryId == existing().entryId
+          && incoming().createdBy == existing().createdBy
+          && incoming().createdAt == existing().createdAt
+          && incoming().diff(existing()).affectedKeys().hasOnly(['isReversed'])
+          && canWriteAccounting(businessId);
         allow delete: if false;
       }
 
@@ -707,15 +862,21 @@ service cloud.firestore {
         allow get: if isValidId(businessId) && isValidId(transactionId) && isBusinessMember(businessId);
         allow list: if isValidId(businessId) && isBusinessMember(businessId);
         allow create: if isValidId(businessId) && isValidId(transactionId)
-          && canWriteOperations(businessId)
+          && isVerifiedUser()
           && isValidCashTransaction(incoming(), transactionId)
           && incoming().createdBy == request.auth.uid
-          && incoming().createdAt == request.time;
+          && incoming().createdAt == request.time
+          && canWriteOperations(businessId);
         allow update: if isValidId(businessId) && isValidId(transactionId)
-          && canWriteAccounting(businessId)
+          && isVerifiedUser()
+          && isValidCashTransaction(incoming(), transactionId)
           && existing().isReversed == false
           && incoming().isReversed == true
-          && incoming().diff(existing()).affectedKeys().hasOnly(['isReversed']);
+          && incoming().transactionId == existing().transactionId
+          && incoming().createdBy == existing().createdBy
+          && incoming().createdAt == existing().createdAt
+          && incoming().diff(existing()).affectedKeys().hasOnly(['isReversed'])
+          && canWriteAccounting(businessId);
         allow delete: if false;
       }
 
@@ -724,13 +885,14 @@ service cloud.firestore {
         allow get: if isValidId(businessId) && isValidId(expenseId) && isBusinessMember(businessId);
         allow list: if isValidId(businessId) && isBusinessMember(businessId);
         allow create: if isValidId(businessId) && isValidId(expenseId)
-          && canWriteOperations(businessId)
+          && isVerifiedUser()
           && isValidExpense(incoming(), expenseId)
           && incoming().createdBy == request.auth.uid
           && incoming().createdAt == request.time
-          && incoming().updatedAt == request.time;
+          && incoming().updatedAt == request.time
+          && canWriteOperations(businessId);
         allow update: if isValidId(businessId) && isValidId(expenseId)
-          && canWriteAccounting(businessId)
+          && isVerifiedUser()
           && isValidExpense(incoming(), expenseId)
           && existing().isReversed == false
           && incoming().isReversed == true
@@ -738,7 +900,8 @@ service cloud.firestore {
           && incoming().createdBy == existing().createdBy
           && incoming().createdAt == existing().createdAt
           && incoming().updatedAt == request.time
-          && incoming().diff(existing()).affectedKeys().hasOnly(['isReversed', 'updatedAt']);
+          && incoming().diff(existing()).affectedKeys().hasOnly(['isReversed', 'updatedAt'])
+          && canWriteAccounting(businessId);
         allow delete: if false;
       }
 
@@ -747,19 +910,21 @@ service cloud.firestore {
         allow get: if isValidId(businessId) && isValidId(noteId) && isBusinessMember(businessId);
         allow list: if isValidId(businessId) && isBusinessMember(businessId);
         allow create: if isValidId(businessId) && isValidId(noteId)
-          && canWriteOperations(businessId)
+          && isVerifiedUser()
           && isValidNote(incoming(), noteId)
           && incoming().createdBy == request.auth.uid
           && incoming().createdAt == request.time
-          && incoming().updatedAt == request.time;
+          && incoming().updatedAt == request.time
+          && canWriteOperations(businessId);
         allow update: if isValidId(businessId) && isValidId(noteId)
-          && canWriteOperations(businessId)
+          && isVerifiedUser()
           && isValidNote(incoming(), noteId)
           && incoming().noteId == existing().noteId
           && incoming().createdBy == existing().createdBy
           && incoming().createdAt == existing().createdAt
           && incoming().updatedAt == request.time
-          && incoming().diff(existing()).affectedKeys().hasOnly(['title', 'content', 'category', 'isPinned', 'updatedAt']);
+          && incoming().diff(existing()).affectedKeys().hasOnly(['title', 'content', 'category', 'isPinned', 'updatedAt'])
+          && canWriteOperations(businessId);
         allow delete: if isValidId(businessId) && isValidId(noteId) && isBusinessAdmin(businessId);
       }
 
@@ -768,14 +933,19 @@ service cloud.firestore {
         allow get: if isValidId(businessId) && isValidId(reminderId) && isBusinessMember(businessId);
         allow list: if isValidId(businessId) && isBusinessMember(businessId);
         allow create: if isValidId(businessId) && isValidId(reminderId)
-          && canWriteOperations(businessId)
+          && isVerifiedUser()
           && isValidReminder(incoming(), reminderId)
           && incoming().createdBy == request.auth.uid
-          && incoming().createdAt == request.time;
+          && incoming().createdAt == request.time
+          && canWriteOperations(businessId);
         allow update: if isValidId(businessId) && isValidId(reminderId)
-          && canWriteOperations(businessId)
+          && isVerifiedUser()
           && isValidReminder(incoming(), reminderId)
-          && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'sentCount', 'failedCount', 'sentAt']);
+          && incoming().reminderId == existing().reminderId
+          && incoming().createdBy == existing().createdBy
+          && incoming().createdAt == existing().createdAt
+          && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'sentCount', 'failedCount', 'sentAt'])
+          && canWriteOperations(businessId);
         allow delete: if false;
       }
 
@@ -784,18 +954,31 @@ service cloud.firestore {
         allow get: if isValidId(businessId) && isValidId(date) && isBusinessMember(businessId);
         allow list: if isValidId(businessId) && isBusinessMember(businessId);
         allow create, update: if isValidId(businessId) && isValidId(date)
-          && canWriteAccounting(businessId)
-          && incoming().date == date;
+          && isVerifiedUser()
+          && isValidDailySummary(incoming(), date)
+          && incoming().generatedAt == request.time
+          && canWriteAccounting(businessId);
         allow delete: if false;
       }
 
       // Business Settings
       match /settings/general {
         allow get: if isValidId(businessId) && isBusinessMember(businessId);
-        allow create, update: if isValidId(businessId)
-          && isBusinessAdmin(businessId)
+        allow create: if isValidId(businessId)
+          && isVerifiedUser()
           && isValidBusinessSettings(incoming())
-          && incoming().updatedAt == request.time;
+          && incoming().updatedAt == request.time
+          && (
+            isBusinessAdmin(businessId) ||
+            (existsAfter(memberPath(businessId, request.auth.uid))
+              && getAfter(memberPath(businessId, request.auth.uid)).data.role in ['owner', 'admin']
+              && getAfter(memberPath(businessId, request.auth.uid)).data.memberStatus == 'active')
+          );
+        allow update: if isValidId(businessId)
+          && isVerifiedUser()
+          && isValidBusinessSettings(incoming())
+          && incoming().updatedAt == request.time
+          && isBusinessAdmin(businessId);
         allow delete: if false;
       }
 
@@ -804,8 +987,11 @@ service cloud.firestore {
         allow get: if isValidId(businessId) && isValidId(logId) && isBusinessMember(businessId);
         allow list: if isValidId(businessId) && isBusinessMember(businessId);
         allow create: if isValidId(businessId) && isValidId(logId)
-          && isBusinessMember(businessId)
-          && isValidAuditLog(incoming(), logId);
+          && isVerifiedUser()
+          && isValidAuditLog(incoming(), logId)
+          && incoming().actorUid == request.auth.uid
+          && incoming().timestamp == request.time
+          && isBusinessMember(businessId);
         allow update, delete: if false;
       }
 
@@ -814,11 +1000,12 @@ service cloud.firestore {
         allow get: if isValidId(businessId) && isValidId(backupId) && isBusinessAdmin(businessId);
         allow list: if isValidId(businessId) && isBusinessAdmin(businessId);
         allow create: if isValidId(businessId) && isValidId(backupId)
-          && isBusinessAdmin(businessId)
-          && incoming().backupId == backupId
+          && isVerifiedUser()
+          && isValidBackup(incoming(), backupId)
           && incoming().businessId == businessId
           && incoming().createdBy == request.auth.uid
-          && incoming().createdAt == request.time;
+          && incoming().createdAt == request.time
+          && isBusinessAdmin(businessId);
         allow update, delete: if false;
       }
 
@@ -826,10 +1013,10 @@ service cloud.firestore {
       match /subscriptions/current {
         allow get: if isValidId(businessId) && isBusinessMember(businessId);
         allow create, update: if isValidId(businessId)
-          && isBusinessOwner(businessId)
-          && incoming().planId in ['free', 'gold_trial', 'gold_monthly', 'gold_yearly']
-          && incoming().status in ['active', 'trialing', 'expired', 'cancelled']
-          && incoming().updatedAt == request.time;
+          && isVerifiedUser()
+          && isValidSubscription(incoming())
+          && incoming().updatedAt == request.time
+          && isBusinessOwner(businessId);
         allow delete: if false;
       }
     }

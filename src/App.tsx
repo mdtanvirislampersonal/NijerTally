@@ -17,6 +17,8 @@ import {
   FileText,
   Users,
   CloudUpload,
+  ShoppingCart,
+  Receipt,
 } from 'lucide-react';
 import { useFirebaseAuth } from './firebase/FirebaseProvider';
 import { signInWithGoogle, signOutUser } from './firebase/auth';
@@ -142,6 +144,9 @@ export default function App() {
   const [pendingInvites, setPendingInvites] = useState<BusinessInvite[]>([]);
   const [screen, setScreen] = useState<ScreenView>('home');
   const [reportInitialTab, setReportInitialTab] = useState<'sales_purchase' | 'expense' | 'due' | 'cash'>('sales_purchase');
+  const [salesPurchasesInitialTab, setSalesPurchasesInitialTab] = useState<'sales' | 'purchases'>('sales');
+  const [autoOpenStockAddNonce, setAutoOpenStockAddNonce] = useState(0);
+  const [autoOpenSalesAddNonce, setAutoOpenSalesAddNonce] = useState(0);
   const [showBusinessModal, setShowBusinessModal] = useState(false);
   const [showNotifications, setShowNotifications] = useState(false);
   const [showSubscription, setShowSubscription] = useState(false);
@@ -149,7 +154,16 @@ export default function App() {
   const [isLocked, setIsLocked] = useState(false);
   const [loadingAuth, setLoadingAuth] = useState(false);
   const [authError, setAuthError] = useState<string | null>(null);
+  const [cloudSyncStatus, setCloudSyncStatus] = useState<'idle' | 'syncing' | 'ready' | 'error'>('idle');
+  const [syncErrorMsg, setSyncErrorMsg] = useState<string | null>(null);
+  const [syncRetryNonce, setSyncRetryNonce] = useState(0);
+  const [sidebarImgFailed, setSidebarImgFailed] = useState(false);
   const [toastMsg, setToastMsg] = useState<string | null>(null);
+
+  const googlePhoto =
+    user?.photoURL ||
+    user?.providerData?.find((p) => Boolean(p?.photoURL))?.photoURL ||
+    '';
 
   const showToast = (msg: string) => {
     setToastMsg(msg);
@@ -161,36 +175,61 @@ export default function App() {
     if (!authReady) return;
     if (!user) {
       setState(createGuestDemoState());
+      setCloudSyncStatus('idle');
+      setSyncErrorMsg(null);
       setPendingInvites([]);
       setIsLocked(false);
+      setSidebarImgFailed(false);
       return;
     }
+    let cancelled = false;
     setLoadingAuth(true);
+    setCloudSyncStatus('syncing');
+    setSyncErrorMsg(null);
+    setSidebarImgFailed(false);
+
+    const photo =
+      user.photoURL ||
+      user.providerData?.find((p) => Boolean(p?.photoURL))?.photoURL ||
+      '';
+
     syncUserAndLoadFromFirestore(
       user.uid,
       user.displayName || 'ব্যবসায়ী',
       user.email || '',
-      user.photoURL || ''
+      photo
     )
       .then((cloudState) => {
+        if (cancelled) return;
         if (cloudState) {
           setState(cloudState);
+          setCloudSyncStatus('ready');
           setShowSplash(false);
           setShowLoginPrompt(false);
           if (cloudState.security.pinEnabled && cloudState.security.pinHash) {
             setIsLocked(true);
           }
           showToast('গুগল অ্যাকাউন্ট ও ক্লাউড ডাটা সিঙ্ক হয়েছে');
+        } else {
+          setCloudSyncStatus('error');
+          setSyncErrorMsg('আপনার ব্যবসার ডাটা পাওয়া যায়নি। অনুগ্রহ করে আবার চেষ্টা করুন।');
         }
       })
       .catch((err) => {
+        if (cancelled) return;
         console.error(err);
+        setCloudSyncStatus('error');
+        setSyncErrorMsg(err instanceof Error ? err.message : 'ক্লাউড ডাটা লোড করতে সমস্যা হয়েছে');
         showToast('ক্লাউড ডাটা লোড করতে সমস্যা হয়েছে');
       })
       .finally(() => {
-        setLoadingAuth(false);
+        if (!cancelled) setLoadingAuth(false);
       });
-  }, [authReady, user]);
+
+    return () => {
+      cancelled = true;
+    };
+  }, [authReady, user, syncRetryNonce]);
 
   const activeWorkspace =
     state.workspaces[state.activeBusinessId] || Object.values(state.workspaces)[0];
@@ -240,9 +279,9 @@ export default function App() {
 
   // Real-time workspace synchronization for signed-in Google user (Owner, Admin, Staff)
   useEffect(() => {
-    if (!authReady || !user || !activeWorkspace?.business.businessId) return;
+    if (!authReady || !user || cloudSyncStatus !== 'ready' || !activeWorkspace?.business.businessId) return;
     const bId = activeWorkspace.business.businessId;
-    if (bId.startsWith('biz_rahman')) return;
+    if (bId === 'biz_amar_dokan') return;
 
     const unsub = subscribeToBusinessWorkspace(
       bId,
@@ -266,20 +305,20 @@ export default function App() {
       }
     );
     return () => unsub();
-  }, [authReady, user, activeWorkspace?.business.businessId]);
+  }, [authReady, user, cloudSyncStatus, activeWorkspace?.business.businessId]);
 
   // Real-time list of pending business invites (visible to Owner & Admin)
   useEffect(() => {
-    if (!authReady || !user || !activeWorkspace?.business.businessId) {
+    if (!authReady || !user || cloudSyncStatus !== 'ready' || !activeWorkspace?.business.businessId) {
       setPendingInvites([]);
       return;
     }
     const bId = activeWorkspace.business.businessId;
-    if (bId.startsWith('biz_rahman')) return;
+    if (bId === 'biz_amar_dokan') return;
     const allowed = canManageTeam(false, currentRole);
-    const unsub = subscribeToBusinessInvites(bId, allowed, setPendingInvites);
+    const unsub = subscribeToBusinessInvites(bId, user.uid, allowed, setPendingInvites);
     return () => unsub();
-  }, [authReady, user, activeWorkspace?.business.businessId, currentRole]);
+  }, [authReady, user, cloudSyncStatus, activeWorkspace?.business.businessId, currentRole]);
 
   const kpis = useMemo(() => computeBusinessKPIs(activeWorkspace), [activeWorkspace]);
   const unreadCount = state.notifications.filter((n) => !n.isRead).length;
@@ -335,11 +374,16 @@ export default function App() {
     setLoadingAuth(true);
     try {
       await signInWithGoogle();
-      setShowSplash(false);
       setShowLoginPrompt(false);
     } catch (err) {
-      setAuthError(err instanceof Error ? err.message : 'গুগল লগইন ব্যর্থ হয়েছে');
-    } finally {
+      const msg = err instanceof Error ? err.message : '';
+      if (msg.includes('popup-closed-by-user')) {
+        setAuthError('গুগল লগইন পপআপ বন্ধ করা হয়েছে। আবার চেষ্টা করুন।');
+      } else if (msg.includes('popup-blocked')) {
+        setAuthError('ব্রাউজার পপআপ ব্লক করেছে। পপআপ অনুমতি দিয়ে আবার চেষ্টা করুন।');
+      } else {
+        setAuthError(msg || 'গুগল লগইন ব্যর্থ হয়েছে');
+      }
       setLoadingAuth(false);
     }
   };
@@ -351,18 +395,52 @@ export default function App() {
     showToast('সাইন আউট সম্পন্ন হয়েছে');
   };
 
+  const openNotifications = () => {
+    setShowNotifications(true);
+    setState((prev) => {
+      if (!prev.notifications.some((n) => !n.isRead)) return prev;
+      return {
+        ...prev,
+        notifications: prev.notifications.map((n) => ({ ...n, isRead: true })),
+      };
+    });
+  };
+
   const handleFeatureNavigate = (route: FeatureRoute) => {
     if (route === 'multi_business') {
       setShowBusinessModal(true);
     } else if (route === 'subscription') {
       setShowSubscription(true);
     } else if (route === 'messages') {
-      setShowNotifications(true);
+      openNotifications();
     } else if (route === 'qr_code') {
       setScreen('tally_pay');
     } else if (route === 'reports') {
       setReportInitialTab('sales_purchase');
       setScreen('reports');
+    } else if (route === 'add_product') {
+      setScreen('stock');
+      if (isGuest) {
+        setShowLoginPrompt(true);
+      } else {
+        setAutoOpenStockAddNonce((n) => n + 1);
+      }
+    } else if (route === 'new_sale') {
+      setSalesPurchasesInitialTab('sales');
+      setScreen('sales_purchases');
+      if (isGuest) {
+        setShowLoginPrompt(true);
+      } else {
+        setAutoOpenSalesAddNonce((n) => n + 1);
+      }
+    } else if (route === 'new_purchase') {
+      setSalesPurchasesInitialTab('purchases');
+      setScreen('sales_purchases');
+      if (isGuest) {
+        setShowLoginPrompt(true);
+      } else {
+        setAutoOpenSalesAddNonce((n) => n + 1);
+      }
     } else {
       setScreen(route as ScreenView);
     }
@@ -435,7 +513,64 @@ export default function App() {
     showToast(`নতুন ব্যবসা "${biz.businessName}" চালু হয়েছে`);
   };
 
-  if (showSplash) {
+  if (!authReady) {
+    return (
+      <div className="min-h-screen bg-gradient-to-b from-[#E6FAEF] via-white to-[#ECFDF5] flex flex-col items-center justify-center p-6 text-center">
+        <div className="mb-4 p-3 rounded-3xl bg-white shadow-md border border-emerald-100">
+          <NijerTallyLogo />
+        </div>
+        <p className="text-base font-bold text-[#0B2545]">নিজের ট্যালি লোড হচ্ছে...</p>
+      </div>
+    );
+  }
+
+  if (user && cloudSyncStatus !== 'ready') {
+    if (cloudSyncStatus === 'error') {
+      return (
+        <div className="min-h-screen bg-gradient-to-b from-[#E6FAEF] via-white to-[#ECFDF5] flex flex-col items-center justify-center p-6 text-center">
+          <div className="w-full max-w-sm bg-white rounded-3xl p-6 shadow-xl border border-emerald-100 space-y-4">
+            <NijerTallyLogo />
+            <h2 className="text-lg font-extrabold text-[#0B2545]">ক্লাউড ডাটা সিঙ্ক হয়নি</h2>
+            <p className="text-xs text-rose-600 bg-rose-50 border border-rose-200 rounded-xl p-3 break-words">
+              {syncErrorMsg || 'Firebase-এর সাথে সংযোগ স্থাপন করা যায়নি।'}
+            </p>
+            <div className="space-y-2">
+              <button
+                type="button"
+                onClick={() => setSyncRetryNonce((n) => n + 1)}
+                className="w-full py-3 rounded-2xl bg-[#0E8A44] hover:bg-[#0B7338] text-white font-bold text-sm"
+              >
+                আবার চেষ্টা করুন
+              </button>
+              <button
+                type="button"
+                onClick={handleGoogleLogout}
+                className="w-full py-2.5 rounded-2xl bg-slate-100 hover:bg-slate-200 text-[#0B2545] font-bold text-xs"
+              >
+                সাইন আউট করুন
+              </button>
+            </div>
+          </div>
+        </div>
+      );
+    }
+
+    return (
+      <div className="min-h-screen bg-gradient-to-b from-[#E6FAEF] via-white to-[#ECFDF5] flex flex-col items-center justify-center p-6 text-center">
+        <div className="mb-4 p-3.5 rounded-3xl bg-white shadow-lg border border-emerald-100 animate-pulse">
+          <NijerTallyLogo />
+        </div>
+        <p className="text-lg font-extrabold text-[#0B2545] mb-1">
+          আপনার অ্যাকাউন্ট সিঙ্ক হচ্ছে...
+        </p>
+        <p className="text-xs text-slate-600">
+          {user.email ? `${user.email} এর হিসাব লোড হচ্ছে` : 'অনুগ্রহ করে একটু অপেক্ষা করুন'}
+        </p>
+      </div>
+    );
+  }
+
+  if (!user && showSplash) {
     return (
       <SplashScreen
         onEnterDemo={() => setShowSplash(false)}
@@ -450,10 +585,17 @@ export default function App() {
     return <PinLockOverlay pinHash={state.security.pinHash} onUnlock={() => setIsLocked(false)} />;
   }
 
+  const effectivePhotoUrl = isGuest
+    ? state.profile.photoURL
+    : state.profile.photoURL || googlePhoto;
+  const avatarInitial = (state.profile.fullName || user?.displayName || 'N').trim().charAt(0).toUpperCase();
+
   const sidebarLinks: { id: ScreenView; label: string; icon: typeof Home }[] = [
     { id: 'home', label: 'হোম ড্যাশবোর্ড', icon: Home },
     { id: 'tally', label: 'কাস্টমার ও সাপ্লায়ার', icon: BookOpen },
+    { id: 'sales_purchases', label: 'বেচা কেনা হিসাব', icon: ShoppingCart },
     { id: 'cashbox', label: 'ক্যাশ বক্স', icon: Wallet },
+    { id: 'expenses', label: 'খরচের হিসাব', icon: Receipt },
     { id: 'stock', label: 'স্টক ব্যবস্থাপনা', icon: Package },
     { id: 'reports', label: 'রিপোর্ট সেকশন', icon: BarChart3 },
     { id: 'notes', label: 'ব্যবসার নোট', icon: FileText },
@@ -475,10 +617,10 @@ export default function App() {
   const isHome = screen === 'home';
 
   return (
-    <div className="min-h-screen bg-[#F4FBF7] text-[#0B2545] flex flex-col lg:flex-row">
+    <div className="h-dvh overflow-hidden bg-[#F4FBF7] text-[#0B2545] flex flex-col lg:flex-row">
       {/* Desktop Persistent Sidebar */}
       <aside className="hidden lg:flex lg:w-72 lg:flex-col lg:fixed lg:inset-y-0 bg-white border-r border-emerald-100 z-30">
-        <div className="p-5 border-b border-emerald-100 flex items-center gap-3">
+        <div className="p-4 border-b border-emerald-100 flex items-center gap-3 shrink-0">
           <NijerTallyLogo compact />
           <div>
             <h1 className="text-xl font-extrabold text-[#0B2545] leading-tight">নিজের ট্যালি</h1>
@@ -486,11 +628,11 @@ export default function App() {
           </div>
         </div>
 
-        <div className="px-4 py-3 border-b border-slate-100">
+        <div className="px-4 py-2.5 border-b border-slate-100 shrink-0">
           <button
             type="button"
             onClick={() => setShowBusinessModal(true)}
-            className="w-full p-3 rounded-2xl bg-[#F3FCF7] border border-emerald-200 flex items-center gap-3 text-left hover:border-[#0E8A44] transition-colors"
+            className="w-full p-2.5 rounded-2xl bg-[#F3FCF7] border border-emerald-200 flex items-center gap-3 text-left hover:border-[#0E8A44] transition-colors"
           >
             <div className="w-9 h-9 rounded-full bg-[#0B2545] text-white flex items-center justify-center shrink-0">
               <Store className="w-4 h-4" />
@@ -506,7 +648,7 @@ export default function App() {
           </button>
         </div>
 
-        <nav className="flex-1 overflow-y-auto p-3 space-y-1" aria-label="মূল নেভিগেশন">
+        <nav className="flex-1 overflow-y-auto px-3 py-2 space-y-0.5" aria-label="মূল নেভিগেশন">
           {sidebarLinks.map((item) => {
             const Icon = item.icon;
             const active = screen === item.id;
@@ -515,7 +657,7 @@ export default function App() {
                 key={item.id}
                 type="button"
                 onClick={() => setScreen(item.id)}
-                className={`w-full flex items-center gap-3 px-3.5 py-2.5 rounded-xl text-sm font-semibold transition-colors whitespace-nowrap ${
+                className={`w-full flex items-center gap-3 px-3.5 py-2 rounded-xl text-sm font-semibold transition-colors whitespace-nowrap ${
                   active
                     ? 'bg-[#0E8A44] text-white shadow-xs'
                     : 'text-[#0B2545] hover:bg-[#F3FCF7]'
@@ -545,16 +687,23 @@ export default function App() {
             onClick={() => setScreen('profile')}
             className="w-full flex items-center gap-3 p-2 rounded-xl hover:bg-slate-50 text-left"
           >
-            <img
-              src={state.profile.photoURL || '/src/assets/images/bangladeshi_shop_owner_avatar_1795933583540.jpg'}
-              alt={state.profile.fullName}
-              referrerPolicy="no-referrer"
-              className="w-9 h-9 rounded-full object-cover border border-emerald-200"
-            />
+            <div className="w-9 h-9 rounded-full overflow-hidden border border-emerald-200 bg-[#E8F8EE] flex items-center justify-center shrink-0">
+              {effectivePhotoUrl && !sidebarImgFailed ? (
+                <img
+                  src={effectivePhotoUrl}
+                  alt={state.profile.fullName}
+                  referrerPolicy="no-referrer"
+                  onError={() => setSidebarImgFailed(true)}
+                  className="w-full h-full object-cover"
+                />
+              ) : (
+                <span className="text-sm font-extrabold text-[#0E8A44]">{avatarInitial}</span>
+              )}
+            </div>
             <div className="min-w-0 flex-1">
               <p className="text-xs font-bold text-[#0B2545] truncate">{state.profile.fullName}</p>
               <p className="text-[11px] text-slate-500 truncate">
-                {isGuest ? 'গেস্ট মোড (রিড-অনলি)' : state.profile.email || state.profile.phoneNumber}
+                {isGuest ? 'গেস্ট মোড (রিড-অনলি)' : state.profile.email || state.profile.phoneNumber || 'গুগল অ্যাকাউন্ট'}
               </p>
             </div>
           </button>
@@ -562,9 +711,9 @@ export default function App() {
       </aside>
 
       {/* Main Content Wrapper */}
-      <div className="flex-1 lg:pl-72 flex flex-col min-h-screen relative">
+      <div className="flex-1 lg:pl-72 flex flex-col h-full overflow-y-auto relative">
         {/* Top App Bar */}
-        <header className="sticky top-0 z-20 bg-white/95 backdrop-blur-md border-b border-emerald-100/80 px-4 lg:px-8 h-14 flex items-center justify-between">
+        <header className="sticky top-0 z-20 shrink-0 bg-white/95 backdrop-blur-md border-b border-emerald-100/80 px-4 lg:px-8 h-14 flex items-center justify-between">
           {isHome ? (
             <button
               type="button"
@@ -646,7 +795,7 @@ export default function App() {
             )}
             <button
               type="button"
-              onClick={() => setShowNotifications(true)}
+              onClick={openNotifications}
               aria-label="নোটিফিকেশন"
               className="relative min-w-[44px] min-h-[44px] flex items-center justify-center text-[#0B2545]"
             >
@@ -660,8 +809,8 @@ export default function App() {
           </div>
         </header>
 
-        {/* Scrollable Workspace Content */}
-        <main className="flex-1 w-full max-w-6xl mx-auto px-4 lg:px-8 pt-4 pb-24 lg:pb-10 relative z-10">
+        {/* Scrollable Workspace Content (no z-index stacking trap so view modals appear above fixed header/nav) */}
+        <main className="flex-1 w-full max-w-6xl mx-auto px-4 lg:px-8 pt-4 pb-28 lg:pb-14 relative">
           {screen === 'home' && (
             <HomeDashboard
               business={activeWorkspace.business}
@@ -1006,6 +1155,8 @@ export default function App() {
               stockMovements={activeWorkspace.stockMovements}
               decimalEnabled={decimalEnabled}
               isGuest={isGuest}
+              autoOpenAddNonce={autoOpenStockAddNonce}
+              onAutoOpenConsumed={() => setAutoOpenStockAddNonce(0)}
               onRequireLogin={() => setShowLoginPrompt(true)}
               onAddProduct={(data) => {
                 const now = new Date().toISOString();
@@ -1105,7 +1256,7 @@ export default function App() {
 
           {screen === 'profile' && (
             <ProfileView
-              profile={state.profile}
+              profile={{ ...state.profile, photoURL: effectivePhotoUrl }}
               business={activeWorkspace.business}
               settings={activeWorkspace.settings}
               security={state.security}
@@ -1340,7 +1491,86 @@ export default function App() {
             <SalesPurchasesView
               sales={activeWorkspace.sales}
               purchases={activeWorkspace.purchases}
+              products={activeWorkspace.products}
+              customers={activeWorkspace.customers}
+              suppliers={activeWorkspace.suppliers}
               decimalEnabled={decimalEnabled}
+              isGuest={isGuest}
+              initialSubTab={salesPurchasesInitialTab}
+              autoOpenAddNonce={autoOpenSalesAddNonce}
+              onAutoOpenConsumed={() => setAutoOpenSalesAddNonce(0)}
+              onRequireLogin={() => setShowLoginPrompt(true)}
+              onAddSale={(input) => {
+                const now = new Date().toISOString();
+                const saleId = `sale_${Date.now().toString(36)}`;
+                const items =
+                  input.productId && input.quantity && input.quantity > 0
+                    ? [
+                        {
+                          productId: input.productId,
+                          quantity: input.quantity,
+                          unitPricePaisa: Math.round(toPaisa(input.totalTaka) / input.quantity),
+                        },
+                      ]
+                    : [];
+                if (
+                  updateActiveWorkspace((ws) =>
+                    applySaleToWorkspace(ws, {
+                      saleId,
+                      invoiceNumber: `INV-${Date.now().toString().slice(-4)}`,
+                      ...(input.customerId ? { customerId: input.customerId } : {}),
+                      items,
+                      ...(items.length === 0 ? { quickAmountPaisa: toPaisa(input.totalTaka) } : {}),
+                      ...(items.length === 0 && input.quickCostTaka !== undefined
+                        ? { quickCostPaisa: toPaisa(input.quickCostTaka) }
+                        : {}),
+                      paidAmountPaisa: toPaisa(input.paidTaka),
+                      paymentMethod: input.paymentMethod,
+                      note: input.note,
+                      saleDate: now,
+                      actorUid: state.profile.uid,
+                      actorName: state.profile.fullName,
+                      idempotencyKey: `idem_${saleId}`,
+                    })
+                  )
+                ) {
+                  showToast('নতুন বিক্রি যুক্ত হয়েছে');
+                }
+              }}
+              onAddPurchase={(input) => {
+                const now = new Date().toISOString();
+                const purchaseId = `pur_${Date.now().toString(36)}`;
+                const items =
+                  input.productId && input.quantity && input.quantity > 0
+                    ? [
+                        {
+                          productId: input.productId,
+                          quantity: input.quantity,
+                          unitCostPaisa: toPaisa(input.unitCostTaka ?? input.totalTaka / input.quantity),
+                        },
+                      ]
+                    : [];
+                if (
+                  updateActiveWorkspace((ws) =>
+                    applyPurchaseToWorkspace(ws, {
+                      purchaseId,
+                      invoiceNumber: `PUR-${Date.now().toString().slice(-4)}`,
+                      ...(input.supplierId ? { supplierId: input.supplierId } : {}),
+                      items,
+                      ...(items.length === 0 ? { quickAmountPaisa: toPaisa(input.totalTaka) } : {}),
+                      paidAmountPaisa: toPaisa(input.paidTaka),
+                      paymentMethod: input.paymentMethod,
+                      note: input.note,
+                      purchaseDate: now,
+                      actorUid: state.profile.uid,
+                      actorName: state.profile.fullName,
+                      idempotencyKey: `idem_${purchaseId}`,
+                    })
+                  )
+                ) {
+                  showToast('নতুন ক্রয় যুক্ত হয়েছে');
+                }
+              }}
             />
           )}
 
@@ -1437,7 +1667,6 @@ export default function App() {
         <NotificationsModal
           notifications={state.notifications}
           onMarkAllRead={() => {
-            if (!guardMutation()) return;
             setState((prev) => ({
               ...prev,
               notifications: prev.notifications.map((n) => ({ ...n, isRead: true })),
